@@ -108,6 +108,12 @@ dcat_test(test_faults_cpu_storage  tests/ut/test_faults_cpu_storage.c)
 dcat_test(test_faults_network      tests/ut/test_faults_network.c)
 dcat_test(test_faults_process     tests/ut/test_faults_process.c)
 dcat_test(test_faults_npu         tests/ut/test_faults_npu.c)
+dcat_test(test_faults_ub          tests/ut/test_faults_ub.c)
+
+if(UNIX)
+    add_library(dcat_urma_hook SHARED src/scripts/ub/urma_hook.c)
+    target_link_libraries(dcat_urma_hook PRIVATE ${CMAKE_DL_LIBS})
+endif()
 dcat_test(test_faults_batch2_newmods tests/ut/test_faults_batch2_newmods.c)
 dcat_test(test_faults_batch2_ext     tests/ut/test_faults_batch2_ext.c)
 

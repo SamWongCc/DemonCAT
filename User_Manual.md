@@ -1,7 +1,7 @@
 # DemonCAT 用户手册
 
 > DemonCAT（`dcat`）—— Linux 计算故障注入工具。
-> 覆盖 CPU / 存储 / 网络 / 进程 / 内存 / 文件系统 / Docker / NPU / 系统九大模块，共 58 条故障。
+> 覆盖 CPU / 存储 / 网络 / 进程 / 内存 / 文件系统 / Docker / NPU / 系统 / UB 十大模块，共 145 条故障。
 > 完整规格见 [SPEC.md](SPEC.md)，架构见 [docs/DESIGN.md](docs/DESIGN.md)，故障速查见 [docs/DemonCAT_Error_List.md](docs/DemonCAT_Error_List.md)。
 >
 > **命令约定**：本手册所有示例均以 `dcat` 形式书写。编译后执行一次 `sudo make install` 即可在 `/usr/local/bin` 创建全局入口（符号链接指向 `build/dcat`，后续更新只需 `git pull`，无需重新安装）；若未执行此步，请将 `dcat` 替换为 `./build/dcat`。
@@ -20,8 +20,9 @@
 | 文件系统 | 2 | 文件锁 / iowait 飙高 |
 | Docker | 2 | 容器 kill / 容器内存过载 |
 | NPU | 20 | RoCE 链路 / IP / 网关 / ARP / 路由 / 策略路由 / ip route / 带宽 / MTU / DSCP / RoCE 端口 / PCIe 降速 / AICore 负载 / AICpu 负载 / AIVector 负载 / HBM 负载 / 芯片复位 / 驱动解绑 / PCIe 拔卡 / Netdetect |
+| UB | 87 | PCIe 降速 / PCIe 拔卡 / 驱动解绑 / 内核模块卸载 / 组件服务停止 / PCIe 复位 / SR-IOV 变更 / UBFM 测试故障事件 / LocalRAS / Protocol RAS / RAS 中断触发 / OBMM 导出容量耗尽 / URMA EID 删除 / 聚合设备删除 / Jetty 耗尽 / JFR 耗尽 / URMA API 失败注入 / UMQ API 失败注入 / libummu API 失败注入 / libobmm API 失败注入 / UBSocket 环境变量注入 / OBMM 内存池上限限制 / URMA 共享模式切换 / EID 模式切换 / 收发包失败(URMA) / 收发包失败(UMQ) / 通信路径失败 / 通信矩阵鉴权失败 / 管控面路径失败 / 交换 TPN 失败 / 资源释放失败 / 建链状态转移失败 / UVS 初始化失败 / UVS API 失败注入 / 建链失败 / 删链失败 / 设备异常 / TP 信息交换/公知 Jetty 通道失败 / 驱动 TP 写失败 / Jetty 创建失败 / Jetty 释放失败 / 内存注册失败 / 内存反注册失败 / CQE 错误 / netlink 失效 / 用户态库初始化失败 / 用户态库反初始化失败 / 内核模块加载失败 / 内核模块卸载失败 / TPN/TPGN/DA 耗尽 / 异步事件/通知失败 / 异步建链失败 / alloc 创建失败 / 资源选项失败 / 查询接口失败 / UMQ 中断事件失败 / UMQ 设备路由失败 / UMQ DFX 失败 / UMQ 池资源失败 / UMQ 状态失败 / UBSocket API 失败 / UBSocket 协议降级 / UBSocket 流控关闭 / UBSocket 缓冲池缩小 / UBSocket Jetty 池缩小 / UBSocket 同步连接模式 / UBSocket poller 压低 / UBSocket 禁用 fd 预分配 / UBSocket 超时收紧 / 设备移入 netns / EID 移入 netns / 设备 SL/优先级变更 / 主 UE EID 表清空 / 主 UE EID 项删除 / URPC 初始化失败 / URPC 通道失败 / URPC 队列失败 / URPC 功能调用失败 / URPC 内存段失败 / DLock 初始化失败 / DLock 客户端失败 / DLock 锁操作失败 / urma_diag bit 错误注入 / PCIe AER 错误注入 / ACPI EINJ 错误注入 / UMS agent 停止 / UMS agent 鉴权参数异常 |
 | 系统 | 2 | 内核 panic / 下电重启 |
-| **合计** | **58** | |
+| **合计** | **145** | |
 
 ---
 
@@ -98,7 +99,50 @@
 - [第九章 系统模块](#第九章-系统模块2-条)
     - [9.1 rSYS_panic](#91-rsys_panic) — 内核 panic
     - [9.2 rSYS_poweroff](#92-rsys_poweroff) — 下电重启
-- [第十章 Web 控制台（dcat serve）](#第十章-web-控制台dcat-serve)
+- [第十章 UB 模块](#第十章-ub-模块87-条)
+    - [10.1 rUB_pcie_down](#101-rub_pcie_down) — PCIe 降速
+    - [10.2 rUB_pcie_remove](#102-rub_pcie_remove) — PCIe 拔卡
+    - [10.3 rUB_driver_unbind](#103-rub_driver_unbind) — 驱动解绑
+    - [10.4 rUB_module_unload](#104-rub_module_unload) — 内核模块卸载
+    - [10.5 rUB_service_stop](#105-rub_service_stop) — 组件服务停止
+    - [10.6 rUB_pcie_reset](#106-rub_pcie_reset) — PCIe 复位
+    - [10.7 rUB_sriov_numvfs](#107-rub_sriov_numvfs) — SR-IOV VF 数量变更
+    - [10.8 rUB_fault_event](#108-rub_fault_event) — UBFM 测试故障事件
+    - [10.9 rUB_ras_local](#109-rub_ras_local) — LocalRAS 错误注入
+    - [10.10 rUB_ras_protoc](#1010-rub_ras_protoc) — Protocol RAS 错误注入
+    - [10.11 rUB_ras_notify](#1011-rub_ras_notify) — RAS 中断触发
+    - [10.12 rUB_obmm_pool_exhaust](#1012-rub_obmm_pool_exhaust) — OBMM 导出容量耗尽
+    - [10.13 rUB_urma_eid_del](#1013-rub_urma_eid_del) — URMA EID 删除
+    - [10.14 rUB_urma_agg_del](#1014-rub_urma_agg_del) — URMA 聚合设备删除
+    - [10.15 rUB_urma_jetty_exhaust](#1015-rub_urma_jetty_exhaust) — URMA Jetty 耗尽
+    - [10.16 rUB_urma_jfr_exhaust](#1016-rub_urma_jfr_exhaust) — URMA JFR 耗尽
+    - [10.17 rUB_urma_api_fail](#1017-rub_urma_api_fail) — URMA API 失败注入
+    - [10.18 rUB_umq_api_fail](#1018-rub_umq_api_fail) — UMQ API 失败注入
+    - [10.19 rUB_ummu_api_fail](#1019-rub_ummu_api_fail) — libummu API 失败注入
+    - [10.20 rUB_obmm_api_fail](#1020-rub_obmm_api_fail) — libobmm API 失败注入
+    - [10.21 rUB_ubsocket_env](#1021-rub_ubsocket_env) — UBSocket 环境变量注入
+    - [10.22 rUB_obmm_mempool_limit](#1022-rub_obmm_mempool_limit) — OBMM 内存池上限限制
+    - [10.23 rUB_urma_system_sharing](#1023-rub_urma_system_sharing) — URMA 共享模式切换
+    - [10.24 rUB_urma_eid_mode](#1024-rub_urma_eid_mode) — EID 模式切换
+    - [10.25 rUB_urma_dataplane_fail](#1025-rub_urma_dataplane_fail) — 收发包失败（URMA）
+    - [10.26 rUB_umq_dataplane_fail](#1026-rub_umq_dataplane_fail) — 收发包失败（UMQ）
+    - [10.27 rUB_urma_path_fail](#1027-rub_urma_path_fail) — 通信路径失败
+    - [10.28 rUB_urma_auth_fail](#1028-rub_urma_auth_fail) — 通信矩阵鉴权失败
+    - [10.29 rUB_urma_ctrlplane_fail](#1029-rub_urma_ctrlplane_fail) — 管控面路径失败
+    - [10.30 rUB_urma_tpn_exchange_fail](#1030-rub_urma_tpn_exchange_fail) — 交换 TPN 失败
+    - [10.31 rUB_urma_release_fail](#1031-rub_urma_release_fail) — 资源释放失败
+    - [10.32 rUB_urma_state_fail](#1032-rub_urma_state_fail) — 建链状态转移失败
+    - [10.33 rUB_uvs_init_fail](#1033-rub_uvs_init_fail) — UVS 初始化失败
+    - [10.34 rUB_uvs_api_fail](#1034-rub_uvs_api_fail) — UVS API 失败注入
+    - [10.35 场景预设故障（15 条）](#1035-场景预设故障15-条) — 建链/删链/设备/TP/资源/内存/CQE/netlink/初始化/模块
+    - [10.36 rUB_urma_tpn_exhaust](#1036-rub_urma_tpn_exhaust) — TPN/TPGN/DA ID 耗尽
+    - [10.37 场景预设故障扩展（11 条）](#1037-场景预设故障扩展11-条) — 异步/alloc/opt/查询/UMQ中断/DFX/池/UBSocket API
+    - [10.38 UBSocket 环境变量预设（8 条）](#1038-ubsocket-环境变量预设8-条) — 协议/流控/缓冲池/Jetty池/连接模式/poller/fd/超时
+    - [10.39 urma_admin 管理面扩展（5 条）](#1039-urma_admin-管理面扩展5-条) — netns/SL/主 UE EID 表
+    - [10.40 场景预设故障扩展（URPC/DLock，8 条）](#1040-场景预设故障扩展urpcdlock8-条) — URPC 初始化/通道/队列/函数/内存段；DLock 初始化/客户端/锁
+    - [10.41 底层错误注入（3 条）](#1041-底层错误注入3-条) — urma_diag bit 注入 / PCIe AER / ACPI EINJ
+    - [10.42 UMS/USOCK 故障（2 条）](#1042-umssock-故障2-条) — UMS agent 停止 / UMS agent 鉴权参数异常
+- [第十一章 Web 控制台（dcat serve）](#第十一章-web-控制台dcat-serve)
 
 ---
 
@@ -2134,13 +2178,1212 @@ dcat inject rSYS_poweroff --mode=1
 
 ---
 
-## 第十章 Web 控制台（dcat serve）
+## 第十章 UB 模块（87 条）
 
-### 10.1 概述
+> 灵衢（UnifiedBus，UB）相关故障。`rUB_pcie_*` / `rUB_driver_unbind` / `rUB_module_unload` / `rUB_service_stop` / `rUB_sriov_numvfs` 基于标准 Linux 接口（sysfs / setpci / rmmod / systemctl）。
+> `rUB_fault_event` / `rUB_ras_*` 依赖 UBFM Debug 构建（`UBFM_DEBUG` / `CFG_BUILD_DEBUG`，通过 `<ubdevm>/faultmgr/inject`、`<ubdevm>/ras/ras_cmd`、`<ubdevm>/ras/notify` 注入）：华为内部调试版通常可用，外部商发版可能不可用；脚本会先探测 sysfs 节点，不可用时明确报错，不会假装成功。
+
+### 10.1 rUB_pcie_down — PCIe 降速
+
+**UID**: `rUB_pcie_down`
+
+**描述**: 将指定 UB 设备的 PCIe 链路降速到 Gen1/Gen2/Gen3（setpci 修改 LnkCtl2 并 retrain）。
+
+**实现原理**: inject 读取目标 BDF 与其上游 root port 的 PCIe capability 与 LnkCtl2，设置 Target Link Speed 并 retrain，原值存入 `/tmp/dcat-rUB_pcie_down-<pci>.bak`；clean 恢复原 LnkCtl2 并 retrain；query 依据 sidecar 与 `lspci` 当前速率确认。
+
+**使用示例**:
+
+```bash
+# 降速到 Gen1（默认）
+dcat inject rUB_pcie_down --pci=0000:01:00.0
+
+# 降速到 Gen2 并恢复
+dcat inject rUB_pcie_down --pci=0000:01:00.0 --gen=2
+dcat query  rUB_pcie_down --pci=0000:01:00.0
+dcat clean  rUB_pcie_down --pci=0000:01:00.0
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| pci | inject/clean 必填，query 可选 | PCI BDF | 目标 UB 设备，如 `0000:01:00.0` |
+| gen | 可选 | 1-3 | 目标 PCIe 代数（默认 1） |
+
+**危险等级**: 高 — 降速会显著降低设备 PCIe 带宽（不断开设备）。需要 root 与 `setpci`/`lspci`（pciutils）。
+
+**补充说明**: clean 幂等，无 sidecar 时返回 0。部分平台 retrain 后需要冷启动才完全恢复原速率。
+
+---
+
+### 10.2 rUB_pcie_remove — PCIe 拔卡
+
+**UID**: `rUB_pcie_remove`
+
+**描述**: 将指定 UB 设备从 PCIe 总线移除（模拟设备丢失），inject-only 不可逆。
+
+**实现原理**: inject 执行 `echo 1 > /sys/bus/pci/devices/<pci>/remove` 并写 sidecar；query 检查 sidecar 与设备目录是否消失。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_pcie_remove --pci=0000:01:00.0
+dcat query  rUB_pcie_remove --pci=0000:01:00.0
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| pci | inject 必填，query 可选 | PCI BDF | 目标 UB 设备 |
+
+**危险等级**: 极高 — 设备从总线消失，相关业务失败。
+
+**补充说明**: inject-only，不支持 clean；恢复通常需 PCIe rescan 或重启。
+
+---
+
+### 10.3 rUB_driver_unbind — 驱动解绑
+
+**UID**: `rUB_driver_unbind`
+
+**描述**: 将指定 UB 设备从当前 PCI 驱动解绑（模拟驱动异常），inject-only。
+
+**实现原理**: inject 解析 `driver`（未指定时取 `/sys/bus/pci/devices/<pci>/driver` 的 basename），执行 `echo <pci> > /sys/bus/pci/drivers/<driver>/unbind` 并写 sidecar；query 检查设备 driver 链接是否已不存在或与记录不符。
+
+**使用示例**:
+
+```bash
+# 自动识别当前驱动并解绑
+dcat inject rUB_driver_unbind --pci=0000:01:00.0
+
+# 显式指定驱动
+dcat inject rUB_driver_unbind --pci=0000:01:00.0 --driver=ubcore
+dcat query  rUB_driver_unbind --pci=0000:01:00.0
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| pci | inject 必填，query 可选 | PCI BDF | 目标 UB 设备 |
+| driver | 可选 | 驱动名 | 缺省从 sysfs 自动识别 |
+
+**危险等级**: 极高 — 驱动解绑后设备不可用，可能影响跨节点业务。
+
+**补充说明**: inject-only，不支持 clean；恢复通常需重新 bind 驱动或重启。
+
+---
+
+### 10.4 rUB_module_unload — 内核模块卸载
+
+**UID**: `rUB_module_unload`
+
+**描述**: 卸载指定 UB 内核模块（rmmod，白名单模块），inject-only。
+
+**实现原理**: inject 校验模块在 UB 白名单内且当前已加载（`/proc/modules`），执行 `rmmod <module>` 并写 sidecar；query 检查模块是否已不在 `/proc/modules`。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_module_unload --module=uburma
+dcat query  rUB_module_unload --module=uburma
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| module | inject 必填，query 可选 | 模块名 | 白名单：ubcore/uburma/udma/cdma/ummu/ummu_core/obmm/ubus/ubase/unic/ubagg/ums/mami_*/drv_* |
+
+**危险等级**: 极高 — 卸载内核模块可能导致设备/通信不可用，甚至影响整机稳定。
+
+**补充说明**: inject-only；恢复可能需要 `modprobe <module>` 或重启。
+
+---
+
+### 10.5 rUB_service_stop — 组件服务停止
+
+**UID**: `rUB_service_stop`
+
+**描述**: 停止指定的 UB 组件 systemd 服务（相关组件如 UBS-Engine/UBS-IO 等，由用户指定服务名）。
+
+**实现原理**: inject 执行 `systemctl stop <service>`（无 systemctl 时回退 `pkill -x`）并写 sidecar；clean 执行 `systemctl start <service>`（幂等）；query 通过 `systemctl is-active` 确认。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_service_stop --service=ubs-engine
+dcat query  rUB_service_stop --service=ubs-engine
+dcat clean  rUB_service_stop --service=ubs-engine
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| service | inject/clean 必填，query 可选 | 服务名 | 仅允许字母数字下划线连字符；禁止 sshd/network/NetworkManager 等系统关键服务 |
+
+**危险等级**: 高 — 组件服务停止会影响依赖该组件的业务。
+
+**补充说明**: 需要 root；clean 幂等，无活跃注入时返回 0。
+
+---
+
+### 10.6 rUB_pcie_reset — PCIe 复位
+
+**UID**: `rUB_pcie_reset`
+
+**描述**: 对指定 UB 设备触发 PCIe function reset（inject-only）。
+
+**实现原理**: inject 执行 `echo 1 > /sys/bus/pci/devices/<pci>/reset`，触发设备复位/重新初始化；不保存状态。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_pcie_reset --pci=0000:01:00.0
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| pci | inject 必填 | PCI BDF | 目标 UB 设备 |
+
+**危险等级**: 高 — 复位瞬间设备不可用，驱动/业务可能重新初始化失败。
+
+**补充说明**: inject-only，不支持 clean/query。需要 root 且设备/驱动支持 `reset` 接口（sysfs `reset` 节点存在）。
+
+---
+
+### 10.7 rUB_sriov_numvfs — SR-IOV VF 数量变更
+
+**UID**: `rUB_sriov_numvfs`
+
+**描述**: 修改指定 UB 设备的 SR-IOV VF 数量（默认 0，即禁用全部 VF）。
+
+**实现原理**: inject 读取 `/sys/bus/pci/devices/<pci>/sriov_numvfs` 原值存入 sidecar，写入目标 `numvfs`；clean 恢复原值（幂等）；query 校验当前值等于目标值。
+
+**使用示例**:
+
+```bash
+# 禁用全部 VF（默认 numvfs=0）
+dcat inject rUB_sriov_numvfs --pci=0000:01:00.0
+dcat query  rUB_sriov_numvfs --pci=0000:01:00.0
+dcat clean  rUB_sriov_numvfs --pci=0000:01:00.0
+
+# 设为 4 个 VF
+dcat inject rUB_sriov_numvfs --pci=0000:01:00.0 --numvfs=4
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| pci | inject/clean 必填，query 可选 | PCI BDF | 目标 UB 设备 |
+| numvfs | 可选 | 非负整数 | 目标 VF 数量（默认 0） |
+
+**危险等级**: 高 — VF 数量变化会导致 VF 设备消失/重建，影响使用 VF 的业务。
+
+**补充说明**: 需要 root 且设备支持 SR-IOV（`sriov_numvfs` 节点存在，`numvfs <= sriov_totalvfs`）；clean 幂等。
+
+---
+
+### 10.8 rUB_fault_event — UBFM 测试故障事件
+
+**UID**: `rUB_fault_event`
+
+**描述**: 通过 UBFM `faultmgr` sysfs 注入一个测试故障事件（eventId `0x10011111`，`event_test`），用于验证故障采集/诊断链路（如 witty-ub）。inject-only。
+
+**实现原理**: 探测 `<ubdevm>/faultmgr/inject` 并写入 `1`；`ubdevm` 平台设备默认位于 `/sys/devices/platform/ubdevm`（脚本也会在 `/sys/bus/platform/devices/ubdevm` 与 `/sys/devices/platform/*` 下探测）。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_fault_event
+```
+
+**参数可选范围**: 无参数。
+
+**危险等级**: 中 — 仅触发故障事件上报/诊断流程，不修改硬件配置。
+
+**补充说明**: inject-only，无 clean/query（瞬态事件）。**依赖 UBFM Debug 构建（`UBFM_DEBUG` / `CFG_BUILD_DEBUG`）**：sysfs 节点不存在时脚本报错退出（华为内部调试版通常可用，外部商发版可能不可用）。需要 root。
+
+---
+
+### 10.9 rUB_ras_local — LocalRAS 错误注入
+
+**UID**: `rUB_ras_local`
+
+**描述**: 通过 UBFM debug sysfs 向 UB RAS 数据区写入一条 LocalRAS 错误记录（含寄存器值），模拟本地 RAS 错误。inject-only。
+
+**实现原理**: 写入 `<ubdevm>/ras/ras_cmd`，格式为 `<devid> 1 <chip> <die> <body> <port> <module> <sub_module> <reg_num> <regVal0> ...`，其中 `reg_num` 由 `regs` 的个数自动计算。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_ras_local --devid=0 --regs=0x1,0x2
+dcat inject rUB_ras_local --devid=0 --chip=0 --die=1 --port=0 --module=5 --sub_module=1 --regs=0xdeadbeef
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| devid | inject 必填 | 非负整数 | UB 设备 ID |
+| regs | inject 必填 | 逗号/空格分隔数值 | 寄存器值列表（如 `0x1,0x2`），至少 1 个 |
+| chip | 可选 | 非负整数 | 默认 0 |
+| die | 可选 | 非负整数 | 默认 0 |
+| body | 可选 | 非负整数 | 默认 0 |
+| port | 可选 | 非负整数 | 默认 0 |
+| module | 可选 | 非负整数 | moduleId，默认 0 |
+| sub_module | 可选 | 非负整数 | subModuleId，默认 0 |
+
+**危险等级**: 高 — 向 UB RAS 数据区写入错误记录，可能触发 RAS 上报/告警/业务判断。
+
+**补充说明**: inject-only（无 clean/query）。**依赖 UBFM Debug 构建（`UBFM_DEBUG` / `CFG_BUILD_DEBUG`）**；节点不存在时脚本报错退出。需要 root。
+
+---
+
+### 10.10 rUB_ras_protoc — Protocol RAS 错误注入
+
+**UID**: `rUB_ras_protoc`
+
+**描述**: 通过 UBFM debug sysfs 注入一条 Protocol RAS 错误记录（模拟链路异常 lane downgrade 错误）。inject-only。
+
+**实现原理**: 写入 `<ubdevm>/ras/ras_cmd`，格式为 `<devid> 2 <chip> <die> <eid> <cna> <port>`；驱动侧会设置 `cor_mask`/`cor_status`（异常 lane downgrade 位）。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_ras_protoc --devid=0 --eid=1 --cna=0x101 --port=0
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| devid | inject 必填 | 非负整数 | UB 设备 ID |
+| chip | 可选 | 非负整数 | 默认 0 |
+| die | 可选 | 非负整数 | 默认 0 |
+| eid | 可选 | 数值/十六进制 | 默认 0 |
+| cna | 可选 | 数值/十六进制 | 默认 0 |
+| port | 可选 | 非负整数 | 默认 0 |
+
+**危险等级**: 高 — 触发 Protocol RAS 错误上报，可能影响链路/业务健康判断。
+
+**补充说明**: inject-only（无 clean/query）。**依赖 UBFM Debug 构建（`UBFM_DEBUG` / `CFG_BUILD_DEBUG`）**；节点不存在时脚本报错退出。需要 root。
+
+---
+
+### 10.11 rUB_ras_notify — RAS 中断触发
+
+**UID**: `rUB_ras_notify`
+
+**描述**: 通过 UBFM debug sysfs 触发一次 RAS 中断（`UID_TYPE_RAS`），用于验证 RAS 中断/处理链路。inject-only。
+
+**实现原理**: 写入 `<ubdevm>/ras/notify`，格式为 `<devid> <die>`。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_ras_notify --devid=0
+dcat inject rUB_ras_notify --devid=0 --die=1
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| devid | inject 必填 | 非负整数 | UB 设备 ID |
+| die | 可选 | 非负整数 | 默认 0 |
+
+**危险等级**: 高 — 触发 RAS 中断，会驱动内核 RAS 处理流程。
+
+**补充说明**: inject-only，无 clean/query（瞬态中断触发）。**依赖 UBFM Debug 构建（`UBFM_DEBUG` / `CFG_BUILD_DEBUG`）**；节点不存在时脚本报错退出。需要 root。
+
+---
+
+### 10.12 rUB_obmm_pool_exhaust — OBMM 导出容量耗尽
+
+**UID**: `rUB_obmm_pool_exhaust`
+
+**描述**: 通过 `obmmctl` 反复导出 OBMM 内存段，占用 UB 共享内存导出容量（模拟内存池/导出容量耗尽）。
+
+**实现原理**: inject 执行 `obmmctl export --size <size> --node <node>`（可重复 `count` 次），解析输出 `Exported: <mem_id>` 并记录到 sidecar；clean 对记录的每个 `mem_id` 执行 `obmmctl unexport --memid <id>`（幂等）；query 检查记录的导出段对应 `/dev/obmm_shmdev<id>` 是否仍存在。
+
+**使用示例**:
+
+```bash
+# 在 node 0 导出一个 1G 段
+dcat inject rUB_obmm_pool_exhaust --size=1G --node=0
+
+# 导出 4 个 512M 段
+dcat inject rUB_obmm_pool_exhaust --size=512M --node=0 --count=4
+dcat query  rUB_obmm_pool_exhaust --node=0
+dcat clean  rUB_obmm_pool_exhaust --node=0
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| size | inject 必填 | 容量字符串 | 每个导出段大小（如 `512M`、`1G`） |
+| node | 可选（clean 资源键） | 非负整数 | 本地 NUMA 节点号，默认 0 |
+| count | 可选 | 正整数 | 导出段数量，默认 1 |
+
+**危险等级**: 高 — 占用 UB 内存导出容量，可能使后续 OBMM 导出失败或影响依赖内存池的业务。
+
+**补充说明**: 需要 root 且目标机已安装 `obmmctl` 与 `libobmm`（`obmmctl` 来自开源仓 `obmm-ecology/obmmctl`，未安装时脚本报错提示）；clean 幂等。仅执行导出，不主动导入/写数据；如需更强故障可配合 `rUB_module_unload --module=obmm` 或 `rMEM_*`。
+
+---
+
+### 10.13 rUB_urma_eid_del — URMA EID 删除
+
+**UID**: `rUB_urma_eid_del`
+
+**描述**: 通过 `urma_admin eid del` 删除指定 UB 设备的 EID，模拟 EID/建链/断链失败；clean 使用记录的 EID 恢复。
+
+**实现原理**: inject 从 `urma_admin show --all` 解析 `dev` 下 `eid<idx>` 的当前 EID 并记录到 sidecar，执行 `urma_admin eid del <dev> <idx>`（旧版回退 `urma_admin del_eid --dev <dev> --idx <idx>`）；clean 执行 `urma_admin eid add <dev> <idx> <eid>`（旧版回退 `add_eid`）；query 检查该 EID 不再出现在 `urma_admin show --all`。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_eid_del --dev=udma1 --idx=0
+dcat query  rUB_urma_eid_del --dev=udma1 --idx=0
+dcat clean  rUB_urma_eid_del --dev=udma1 --idx=0
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| dev | inject/clean 必填，query 可选 | 设备名 | URMA 设备名（如 `udma1`） |
+| idx | inject/clean 必填，query 可选 | 非负整数 | EID 索引，如 `0` |
+
+**危险等级**: 高 — 删除 EID 会导致该设备相关 URMA 建链/通信失败。
+
+**补充说明**: 需要 root 与 `urma_admin`（UMDK 工具）；若无法从 `urma_admin show --all` 解析当前 EID 则注入失败（不盲删）。依赖设备处于 static EID 模式（`eid add/del` 会自动切换 static）。clean 幂等。
+
+---
+
+### 10.14 rUB_urma_agg_del — URMA 聚合设备删除
+
+**UID**: `rUB_urma_agg_del`
+
+**描述**: 通过 `urma_admin agg del` 删除指定的 URMA 聚合（bonding）设备，模拟聚合链路失效；clean 通过 `agg add` 恢复。
+
+**实现原理**: inject 执行 `urma_admin agg del <eid>` 并写 sidecar；clean 执行 `urma_admin agg add <eid> <dev>`；query 检查 `urma_admin show --all` 中不再出现该 `dev`。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_agg_del --eid=0000:0000:0000:0000 --dev=bonding_dev_1
+dcat query  rUB_urma_agg_del --eid=0000:0000:0000:0000 --dev=bonding_dev_1
+dcat clean  rUB_urma_agg_del --eid=0000:0000:0000:0000 --dev=bonding_dev_1
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| eid | inject/clean 必填，query 可选 | EID | 聚合设备 EID |
+| dev | inject/clean 必填，query 可选 | 设备名 | 聚合设备名（如 `bonding_dev_1`） |
+
+**危险等级**: 高 — 聚合设备删除会导致使用该聚合设备的链路/通信中断。
+
+**补充说明**: 需要 root 与 `urma_admin`；`bonding_dev_0` 被工具硬编码禁止删除（会失败并返回错误）；clean 幂等。
+
+---
+
+### 10.15 rUB_urma_jetty_exhaust — URMA Jetty 耗尽
+
+**UID**: `rUB_urma_jetty_exhaust`
+
+**描述**: 启动 `urma_diag` server 后台进程占用大量 Jetty 资源，模拟 Jetty 资源耗尽（后续建链/建 Jetty 失败）。
+
+**实现原理**: inject 以后台方式启动 `urma_diag --op write -d <dev> --eid_idx <eid_idx> -J <jettys> --pattern_index 1 --tp_aware --ctp --enable_ipv6 [-P <port>] [extra]`，记录 pid；clean 杀掉该进程组（幂等）；query 检查进程是否存活。资源占用可用 `urma_admin show dev <dev> jetty` 观察。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_jetty_exhaust --dev=udma1 --jettys=4096
+dcat query  rUB_urma_jetty_exhaust --dev=udma1
+dcat clean  rUB_urma_jetty_exhaust --dev=udma1
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| dev | inject/clean 必填，query 可选 | 设备名 | URMA 设备名 |
+| jettys | 可选 | 正整数 | 占用 Jetty 数量（默认 1024） |
+| eid_idx | 可选 | 非负整数 | EID 索引，默认 0 |
+| port | 可选 | 端口号 | `urma_diag -P` 控制端口（默认 21115；多实例时错开） |
+| extra | 可选 | 字符串 | 追加的 `urma_diag` 参数 |
+
+**危险等级**: 高 — 大量占用 Jetty 资源可能导致新连接/新任务建链失败。
+
+**补充说明**: 需要目标机安装 UMDK 工具 `urma_diag`；后台进程日志位于 `/tmp/dcat-rUB_urma_jetty_exhaust-<dev>.log`；clean 幂等。实际是否达到耗尽取决于设备资源上限。
+
+---
+
+### 10.16 rUB_urma_jfr_exhaust — URMA JFR 耗尽
+
+**UID**: `rUB_urma_jfr_exhaust`
+
+**描述**: 启动 `urma_diag` server 后台进程占用大量 JFR 资源（每 Jetty 独立 JFR），模拟 JFR 资源耗尽。
+
+**实现原理**: 与 `rUB_urma_jetty_exhaust` 相同，但追加 `--jettys_pre_jfr 1`（1 个 Jetty 对应 1 个 JFR）；可用 `urma_admin show dev <dev> jfr` 观察资源计数。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_jfr_exhaust --dev=udma1 --jettys=512
+dcat query  rUB_urma_jfr_exhaust --dev=udma1
+dcat clean  rUB_urma_jfr_exhaust --dev=udma1
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| dev | inject/clean 必填，query 可选 | 设备名 | URMA 设备名 |
+| jettys | 可选 | 正整数 | Jetty/JFR 数量（默认 1024） |
+| eid_idx | 可选 | 非负整数 | EID 索引，默认 0 |
+| port | 可选 | 端口号 | `urma_diag -P` 控制端口（默认 21115） |
+| extra | 可选 | 字符串 | 追加的 `urma_diag` 参数 |
+
+**危险等级**: 高 — 大量占用 JFR 资源可能导致新连接/新任务建链失败。
+
+**补充说明**: 需要目标机安装 UMDK 工具 `urma_diag`；后台日志 `/tmp/dcat-rUB_urma_jfr_exhaust-<dev>.log`；clean 幂等。
+
+---
+
+### 10.17 rUB_urma_api_fail — URMA API 失败注入
+
+**UID**: `rUB_urma_api_fail`
+
+**描述**: 通过 LD_PRELOAD hook 库拦截指定 URMA API 调用（同时覆盖直接符号调用与 `dlsym()` 解析），在被启动的命令中强制返回失败，模拟 Jetty/JFR/JFS/JFC 创建/删除、建链/断链失败。
+
+**实现原理**: 编译 `libdcat_urma_hook.so`（CMake target `dcat_urma_hook`）；inject 以后台方式启动 `LD_PRELOAD=<hook> DCAT_URMA_HOOK_API=<api> DCAT_URMA_HOOK_AFTER=<after> setsid sh -c "<cmd>"`，记录 pid；clean 杀进程组（幂等）；query 检查进程是否存活。hook 对指定 API 的第 `after+1` 次及之后调用返回失败（指针类 API 返回 NULL，状态类 API 返回 `EINVAL`）；`after=0` 表示首次调用即失败。
+
+**支持的 api**（逗号分隔）：`create_jetty`、`delete_jetty`、`import_jetty`、`unimport_jetty`、`bind_jetty`、`unbind_jetty`、`create_jfr`、`delete_jfr`、`create_jfs`、`delete_jfs`、`create_jfc`、`delete_jfc`。
+
+**使用示例**:
+
+```bash
+# 启动的应用在首次 create_jetty / bind_jetty 时失败
+dcat inject rUB_urma_api_fail --api=create_jetty,bind_jetty \
+    --cmd="urma_perftest write_bw -d udma1 --eid_idx 0" --after=0
+dcat query  rUB_urma_api_fail --api=create_jetty,bind_jetty
+dcat clean  rUB_urma_api_fail --api=create_jetty,bind_jetty
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| api | inject/clean 必填，query 可选 | 逗号分隔列表 | 要失败的 URMA API 名（见上） |
+| cmd | inject 必填 | 命令字符串 | 在 LD_PRELOAD 下后台运行的命令（`sh -c` 执行） |
+| after | 可选 | 非负整数 | 前 N 次调用放行、之后失败（默认 0） |
+
+**危险等级**: 高 — 会让目标命令的 URMA 建链/资源操作失败。
+
+**补充说明**: 需要先构建 hook 库（`cmake --build build --target dcat_urma_hook`，或通过 `DCAT_URMA_HOOK_SO` 指定路径）；仅作用于本脚本启动的进程（不注入已运行进程）；依赖 glibc 的 `dlsym` 版本符号（`GLIBC_2.2.5`/`GLIBC_2.34`）；后台日志 `/tmp/dcat-rUB_urma_api_fail-<api>.log`。
+
+---
+
+### 10.18 rUB_umq_api_fail — UMQ API 失败注入
+
+**UID**: `rUB_umq_api_fail`
+
+**描述**: 通过 LD_PRELOAD hook 拦截指定 UMQ API 调用（直接符号 + `dlsym()`），在被启动命令中强制返回失败（`-1`；`umq_create` 返回 0，`umq_transport_pool_resource_create` 返回 0）。
+
+**支持的 api**（逗号分隔）：`umq_init`、`umq_create`、`umq_destroy`、`umq_bind`、`umq_unbind`、`umq_post`、`umq_poll`、`umq_enqueue`、`umq_dev_add`、`umq_get_route_list`、`umq_state_set`、`umq_transport_pool_resource_create`、`umq_transport_pool_resource_destroy`、`umq_mempool_state_get`。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_umq_api_fail --api=umq_create,umq_bind --cmd="umq_demo" --after=0
+dcat query  rUB_umq_api_fail --api=umq_create,umq_bind
+dcat clean  rUB_umq_api_fail --api=umq_create,umq_bind
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| api | inject/clean 必填，query 可选 | 逗号分隔列表 | 要失败的 UMQ API 名 |
+| cmd | inject 必填 | 命令字符串 | 在 LD_PRELOAD 下后台运行的命令 |
+| after | 可选 | 非负整数 | 前 N 次放行（默认 0） |
+
+**危险等级**: 高 — 会让目标命令的 UMQ 建链/收发/资源操作失败。
+
+**补充说明**: 复用 `libdcat_urma_hook.so`；日志 `/tmp/dcat-rUB_umq_api_fail-<api>.log`；仅作用于本脚本启动的进程。
+
+---
+
+### 10.19 rUB_ummu_api_fail — libummu API 失败注入
+
+**UID**: `rUB_ummu_api_fail`
+
+**描述**: 通过 LD_PRELOAD hook 拦截 libummu API 调用，模拟 token 分配/释放、内存授权/撤销失败。
+
+**支持的 api**（逗号分隔）：`ummu_allocate_tid`、`ummu_free_tid`、`ummu_grant`、`ummu_ungrant`、`ummu_ungrant_by_token`（均返回 `-1`）。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_ummu_api_fail --api=ummu_grant,ummu_ungrant --cmd="ummu_app" --after=0
+dcat query  rUB_ummu_api_fail --api=ummu_grant,ummu_ungrant
+dcat clean  rUB_ummu_api_fail --api=ummu_grant,ummu_ungrant
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| api | inject/clean 必填，query 可选 | 逗号分隔列表 | 要失败的 libummu API 名 |
+| cmd | inject 必填 | 命令字符串 | 在 LD_PRELOAD 下后台运行的命令 |
+| after | 可选 | 非负整数 | 前 N 次放行（默认 0） |
+
+**危险等级**: 高 — 会导致进程内 token/权限表操作失败，影响共享内存授权。
+
+**补充说明**: 复用 `libdcat_urma_hook.so`；日志 `/tmp/dcat-rUB_ummu_api_fail-<api>.log`。
+
+---
+
+### 10.20 rUB_obmm_api_fail — libobmm API 失败注入
+
+**UID**: `rUB_obmm_api_fail`
+
+**描述**: 通过 LD_PRELOAD hook 拦截 libobmm API 调用，模拟导出/导入/预导入/ownership/热切换失败。
+
+**支持的 api**（逗号分隔）：`obmm_export`、`obmm_unexport`、`obmm_export_useraddr`、`obmm_import`、`obmm_unimport`、`obmm_preimport`、`obmm_unpreimport`、`obmm_set_ownership`、`obmm_query_memid_by_pa`、`obmm_query_pa_by_memid`、`obmm_switch_begin_import`、`obmm_switch_begin_export`、`obmm_switch_end`（`obmm_export*`/`obmm_import` 返回 0 无效 mem_id；其余 `-1` 且 errno=EINVAL）。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_obmm_api_fail --api=obmm_export,obmm_import --cmd="obmmctl export --size 1G --node 0" --after=0
+dcat query  rUB_obmm_api_fail --api=obmm_export,obmm_import
+dcat clean  rUB_obmm_api_fail --api=obmm_export,obmm_import
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| api | inject/clean 必填，query 可选 | 逗号分隔列表 | 要失败的 libobmm API 名 |
+| cmd | inject 必填 | 命令字符串 | 在 LD_PRELOAD 下后台运行的命令 |
+| after | 可选 | 非负整数 | 前 N 次放行（默认 0） |
+
+**危险等级**: 高 — 会导致目标进程 OBMM 导出/导入/权限切换失败。
+
+**补充说明**: 复用 `libdcat_urma_hook.so`；日志 `/tmp/dcat-rUB_obmm_api_fail-<api>.log`。
+
+---
+
+### 10.21 rUB_ubsocket_env — UBSocket 环境变量注入
+
+**UID**: `rUB_ubsocket_env`
+
+**描述**: 通过环境变量覆盖启动 UBSocket 应用，模拟协议降级、流控关闭、缓冲池/Jetty 池缩小、并发/队列参数压低等故障。
+
+**实现原理**: inject 解析逗号分隔的 `KEY=VALUE` 列表，以 `env <K=V...> setsid sh -c "<cmd>"` 后台启动并记录 pid；clean 杀进程组（幂等）；query 检查进程存活。
+
+**常用 UBSocket 环境变量**（来自 `doc/ubsocket/config_and_constants_usage.md`）：`UBS_ALLOWED_PROTOCOL`、`UBS_AUTO_FALLBACK_TCP`、`UBS_FLOW_CONTROL`、`UBS_FC_TX_CREDIT_BYTES`、`UBS_CONNECTS_MODE`、`UBS_BUF_POOL_SPACE_SIZE`、`UBS_BUF_INIT_SIZE_MB`、`UBS_JETTY_POOL_MODE`、`UBS_JETTY_POOL_SHARED_TX_COUNT`、`UBS_JETTY_POOL_SHARED_RX_COUNT`、`UBS_POLLER_COUNT`、`UBS_POLLER_CQ_DEPTH`、`UBS_POLL_BATCH_SIZE`、`UBS_RX_MAX_IN_FLIGHT`。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_ubsocket_env \
+    --envs="UBS_FLOW_CONTROL=none,UBS_JETTY_POOL_MODE=dedicated" \
+    --cmd="ubs_app --serve"
+dcat query  rUB_ubsocket_env --envs="UBS_FLOW_CONTROL=none,UBS_JETTY_POOL_MODE=dedicated"
+dcat clean  rUB_ubsocket_env --envs="UBS_FLOW_CONTROL=none,UBS_JETTY_POOL_MODE=dedicated"
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| envs | inject/clean 必填，query 可选 | 逗号分隔 K=V | 环境变量覆盖；值仅允许 `A-Za-z0-9_\|.:=-` |
+| cmd | inject 必填 | 命令字符串 | 在注入环境下后台运行的命令 |
+
+**危险等级**: 高 — 可能造成协议回退、流控失效或资源池不足，影响业务性能/可用性。
+
+**补充说明**: 仅作用于本脚本启动的进程；后台日志 `/tmp/dcat-rUB_ubsocket_env-<sanitized-envs>.log`；clean 幂等。
+
+---
+
+### 10.22 rUB_obmm_mempool_limit — OBMM 内存池上限限制
+
+**UID**: `rUB_obmm_mempool_limit`
+
+**描述**: 通过 sysfs `/sys/kernel/obmm_mempool/obmm-<node>/max_total` 缩小 OBMM 内存池上限，模拟导出容量受限（保存原值，clean 恢复）。
+
+**实现原理**: inject 读取原 `max_total` 存 sidecar，写入 `limit`（支持 `0`/`4G` 等 `memparse` 格式）；clean 恢复原值；query 检查当前值是否与记录的原值不同。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_obmm_mempool_limit --node=0 --limit=1G
+dcat query  rUB_obmm_mempool_limit --node=0
+dcat clean  rUB_obmm_mempool_limit --node=0
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| limit | inject 必填 | 容量/字节数 | 新上限（如 `0`、`1G`、`4096M`） |
+| node | 可选（clean 资源键） | 非负整数 | NUMA 节点号，默认 0 |
+
+**危险等级**: 高 — 池上限小于当前 `used` 时写操作可能被内核拒绝；上限过小会导致后续 OBMM 导出失败。
+
+**补充说明**: 需要 root 且 OBMM 模块已加载（`/sys/kernel/obmm_mempool/` 存在）；参考 `obmm/doc/obmm_mempool_sysfs.md`；clean 幂等。
+
+---
+
+### 10.23 rUB_urma_system_sharing — URMA 共享模式切换
+
+**UID**: `rUB_urma_system_sharing`
+
+**描述**: 通过 `urma_admin system set dev_sharing|eid_sharing {on|off}` 切换系统级设备/EID 命名空间共享模式，模拟共享配置异常。
+
+**实现原理**: inject 用 `urma_admin system show` 解析原模式（`DEV_NS_SHARED`/`EID_NS_SHARED`）保存到 sidecar，再设置目标模式；clean 恢复原模式；query 对比当前模式与记录的目标模式。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_system_sharing --kind=dev --mode=off
+dcat query  rUB_urma_system_sharing --kind=dev
+dcat clean  rUB_urma_system_sharing --kind=dev
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| kind | inject/clean 必填，query 可选 | dev / eid | 共享类型 |
+| mode | inject 必填 | on / off | 目标模式 |
+
+**危险等级**: 高 — 关闭共享会影响多容器/多 netns 场景的设备与 EID 可见性。
+
+**补充说明**: 需要 root 与 `urma_admin`；`urma_admin system show` 输出格式需与源码一致（`DEV_NS_SHARED:`/`EID_NS_SHARED:`）；clean 幂等。
+
+---
+
+### 10.24 rUB_urma_eid_mode — EID 模式切换
+
+**UID**: `rUB_urma_eid_mode`
+
+**描述**: 通过 `urma_admin eid set <dev> <idx> mode <static|dynamic>` 切换设备 EID 模式（inject-only）。
+
+**实现原理**: inject 调用 `urma_admin eid set` 设置指定 EID 的静态/动态模式；无 clean/query。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_eid_mode --dev=udma1 --idx=0 --mode=dynamic
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| dev | inject 必填 | 设备名 | URMA 设备名（如 `udma1`） |
+| idx | inject 必填 | 非负整数 | EID 索引 |
+| mode | inject 必填 | static / dynamic | 目标 EID 模式 |
+
+**危险等级**: 高 — 模式切换可能影响设备 EID 解析与建链行为。
+
+**补充说明**: inject-only，不支持 clean/query（恢复需手动 `urma_admin eid set ... mode` 切回原模式）；需要 root 与 `urma_admin`。
+
+---
+
+### 10.25 rUB_urma_dataplane_fail — 收发包失败（URMA）
+
+**UID**: `rUB_urma_dataplane_fail`
+
+**描述**: 场景化 LD_PRELOAD hook：让 URMA 数据面发包/收包/轮询相关 API 失败，模拟收发包故障。默认 API：`post_jetty_send_wr,post_jetty_recv_wr,post_jfs_wr,poll_jfc,rearm_jfc,flush_jetty`。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_dataplane_fail --cmd="<urma_app>" --after=0
+dcat query  rUB_urma_dataplane_fail
+dcat clean  rUB_urma_dataplane_fail
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| cmd | inject 必填 | 命令字符串 | 在 hook 下后台运行的命令 |
+| api | 可选 | 逗号分隔列表 | 覆盖默认 API 列表 |
+| after | 可选 | 非负整数 | 前 N 次放行（默认 0） |
+
+**危险等级**: 高 — 目标进程数据面收发会失败。
+
+**补充说明**: 复用 `libdcat_urma_hook.so`；clean/query 无需参数（按 UID 记录 pid）；日志 `/tmp/dcat-rUB_urma_dataplane_fail.log`；仅作用于本脚本启动的进程。
+
+---
+
+### 10.26 rUB_umq_dataplane_fail — 收发包失败（UMQ）
+
+**UID**: `rUB_umq_dataplane_fail`
+
+**描述**: 场景化 hook：让 UMQ 数据面 `umq_post/umq_poll/umq_enqueue` 失败，模拟 UMQ 收发故障。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_umq_dataplane_fail --cmd="<umq_app>"
+dcat query  rUB_umq_dataplane_fail
+dcat clean  rUB_umq_dataplane_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — 目标进程 UMQ 收发失败。
+
+**补充说明**: 同上（日志 `/tmp/dcat-rUB_umq_dataplane_fail.log`）。
+
+---
+
+### 10.27 rUB_urma_path_fail — 通信路径失败
+
+**UID**: `rUB_urma_path_fail`
+
+**描述**: 场景化 hook：让 URMA/UVS 通信路径/TP 查询与选择 API 失败（默认 `get_tp_list,get_tp_attr,set_tp_attr,modify_tp,get_tpn,exchange_tp_info,get_net_addr_list,uvs_get_path_set`），模拟通信路径不可用/选择失败。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_path_fail --cmd="<urma_app>"
+dcat query  rUB_urma_path_fail
+dcat clean  rUB_urma_path_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — 通信路径/TP 选择失败会导致建链或传输异常。
+
+**补充说明**: 日志 `/tmp/dcat-rUB_urma_path_fail.log`；复用 `libdcat_urma_hook.so`。
+
+---
+
+### 10.28 rUB_urma_auth_fail — 通信矩阵鉴权失败
+
+**UID**: `rUB_urma_auth_fail`
+
+**描述**: 场景化 hook：让 URMA import/advise/token 相关 API 失败（默认 `import_jetty,import_jetty_ex,import_jfr,import_jfr_ex,import_seg,advise_jetty,unadvise_jetty,advise_jfr,advise_jfr_async,unadvise_jfr,alloc_token_id,alloc_token_id_ex`），模拟通信鉴权/对端资源导入失败。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_auth_fail --cmd="<urma_app>"
+dcat query  rUB_urma_auth_fail
+dcat clean  rUB_urma_auth_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — 建链/鉴权失败会导致通信不可用。
+
+**补充说明**: 日志 `/tmp/dcat-rUB_urma_auth_fail.log`。注：UB 底层进程鉴权由 UBFM `drv_auth`/`iammgr` 协同，如需模拟其服务异常可配合 `rUB_service_stop --service=<iammgr 服务名>` 或 `rUB_module_unload --module=drv_auth`（需真机确认）。
+
+---
+
+### 10.29 rUB_urma_ctrlplane_fail — 到管控面通信路径失败
+
+**UID**: `rUB_urma_ctrlplane_fail`
+
+**描述**: 场景化 hook：让到管控面的 URMA TP / UMQ 路由/配置 / UVS 拓扑与主 EID 查询 API 失败（默认 `get_tp_list,set_tp_attr,get_tp_attr,get_net_addr_list,umq_get_route_list,umq_user_ctl,umq_cfg_get,umq_get_async_event,umq_bind_info_get,uvs_get_topo_info,uvs_get_topo_info_v2,uvs_lookup_main_ue_eid,uvs_insert_main_ue_eid,uvs_delete_main_ue_eid,uvs_flush_main_ue_eid`），模拟管控面通信路径故障。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_ctrlplane_fail --cmd="<urma_app>"
+dcat query  rUB_urma_ctrlplane_fail
+dcat clean  rUB_urma_ctrlplane_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — 管控面路径失败会导致建链/拓扑/路由/配置操作失败。
+
+**补充说明**: 日志 `/tmp/dcat-rUB_urma_ctrlplane_fail.log`；仅作用于本脚本启动的进程（非网络层阻断；如需网络层可用 `rNET_*` 针对管理网）。
+
+---
+
+### 10.30 rUB_urma_tpn_exchange_fail — 交换 TPN 失败
+
+**UID**: `rUB_urma_tpn_exchange_fail`
+
+**描述**: 场景化 hook：让 TPN 获取/修改/交换相关 API 失败（默认 `get_tpn,modify_tp,exchange_tp_info,get_tp_list,set_tp_attr,get_tp_attr`），模拟交换 TPN 失败。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_tpn_exchange_fail --cmd="<urma_app>"
+dcat query  rUB_urma_tpn_exchange_fail
+dcat clean  rUB_urma_tpn_exchange_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — TPN 交换/修改失败会导致 TP 建链与状态迁移异常。
+
+**补充说明**: `exchange_tp_info` 对应 liburma 的 `urma_cmd_exchange_tp_info`；日志 `/tmp/dcat-rUB_urma_tpn_exchange_fail.log`。
+
+---
+
+### 10.31 rUB_urma_release_fail — 资源释放失败
+
+**UID**: `rUB_urma_release_fail`
+
+**描述**: 场景化 hook：让删除/撤销/释放类 API 失败（默认 `delete_jetty/jfs/jfr/jfc`、`delete_*_batch`、`unimport_jetty/jfr/seg`、`unregister_seg`、`free_jetty/jfs/jfr/jfc/token_id`、`delete_jetty_grp`、`delete_notifier`、`umq_destroy/unbind`、`umq_transport_pool_resource_destroy`、`obmm_unexport/unimport/unpreimport`、`ummu_free_tid/ungrant`），模拟资源释放失败/泄漏。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_release_fail --cmd="<urma_app>"
+dcat query  rUB_urma_release_fail
+dcat clean  rUB_urma_release_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — 资源无法释放可能造成泄漏/重注入失败。
+
+**补充说明**: 日志 `/tmp/dcat-rUB_urma_release_fail.log`。
+
+---
+
+### 10.32 rUB_urma_state_fail — 建链状态转移失败
+
+**UID**: `rUB_urma_state_fail`
+
+**描述**: 场景化 hook：让建链/状态迁移 API 失败（默认 `modify_jetty/jfs/jfr/jfc`、`active_*/deactive_*`（jetty/jfs/jfr/jfc）、`bind_jetty`、`bind_jetty_ex`、`unbind_jetty`、`import_jetty`、`import_jetty_ex`、`umq_state_set`、`umq_bind`、`umq_unbind`），模拟建链状态转移失败。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_state_fail --cmd="<urma_app>"
+dcat query  rUB_urma_state_fail
+dcat clean  rUB_urma_state_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — 建链/状态迁移失败会导致连接异常或卡在错误状态。
+
+**补充说明**: 日志 `/tmp/dcat-rUB_urma_state_fail.log`。
+
+---
+
+### 10.33 rUB_uvs_init_fail — UVS 初始化失败
+
+**UID**: `rUB_uvs_init_fail`
+
+**描述**: 场景化 hook：让 UVS 拓扑设置/获取与主 UE EID 表初始化相关 API 失败（默认 `uvs_set_topo_info,uvs_set_share_topo_info,uvs_get_topo_info,uvs_get_topo_info_v2,uvs_insert_main_ue_eid,uvs_insert_main_ue_eid_batch,uvs_flush_main_ue_eid`），模拟 UVS 初始化/拓扑初始化失败。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_uvs_init_fail --cmd="<urma_app>"
+dcat query  rUB_uvs_init_fail
+dcat clean  rUB_uvs_init_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — UVS 拓扑/EID 表初始化失败会导致后续路径与建链不可用。
+
+**补充说明**: 日志 `/tmp/dcat-rUB_uvs_init_fail.log`；`uvs_*` 公开 API 见 `umdk/src/urma/lib/uvs/core/include/uvs_api.h`。
+
+---
+
+### 10.34 rUB_uvs_api_fail — UVS API 失败注入
+
+**UID**: `rUB_uvs_api_fail`
+
+**描述**: 通用 UVS API 失败注入（LD_PRELOAD，支持直接符号与 `dlsym`）。支持：`uvs_create_agg_dev`、`uvs_delete_agg_dev`、`uvs_get_device_name_by_eid`、`uvs_set_topo_info`、`uvs_set_share_topo_info`、`uvs_insert_main_ue_eid`、`uvs_insert_main_ue_eid_batch`、`uvs_delete_main_ue_eid`、`uvs_lookup_main_ue_eid`、`uvs_flush_main_ue_eid`、`uvs_get_topo_info`、`uvs_get_topo_info_v2`、`uvs_get_path_set`（均返回 `-1`/errno=EINVAL）。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_uvs_api_fail --api=uvs_get_path_set,uvs_get_topo_info --cmd="<urma_app>" --after=0
+dcat query  rUB_uvs_api_fail --api=uvs_get_path_set,uvs_get_topo_info
+dcat clean  rUB_uvs_api_fail --api=uvs_get_path_set,uvs_get_topo_info
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| api | inject/clean 必填，query 可选 | 逗号分隔列表 | 要失败的 UVS API 名 |
+| cmd | inject 必填 | 命令字符串 | 在 LD_PRELOAD 下后台运行的命令 |
+| after | 可选 | 非负整数 | 前 N 次放行（默认 0） |
+
+**危险等级**: 高 — UVS 拓扑/路径/聚合设备/主 EID 映射操作失败。
+
+**补充说明**: 复用 `libdcat_urma_hook.so`；日志 `/tmp/dcat-rUB_uvs_api_fail-<api>.log`；仅作用于本脚本启动的进程。
+
+---
+
+### 10.35 场景预设故障（15 条）
+
+以下故障复用 `scenario_api_fail.sh`，按 UID 预设默认拦截的 API 集合（可用 `--api=` 覆盖）：
+
+| UID | 场景 | 默认 API |
+| --- | --- | --- |
+| `rUB_urma_link_create_fail` | 建链失败 | `import_jetty,import_jetty_ex,import_jfr,import_jfr_ex,import_seg,advise_jetty,advise_jfr,advise_jfr_async,bind_jetty,bind_jetty_ex,umq_bind,umq_bind_info_get,umq_create` |
+| `rUB_urma_link_delete_fail` | 删链失败 | `unbind_jetty,unimport_jetty,unimport_jfr,unadvise_jetty,unadvise_jfr,unimport_seg,umq_unbind,umq_destroy` |
+| `rUB_urma_device_fail` | 设备异常/设备注册失败 | `get_device_list,get_eid_list,get_device_by_name,query_device,create_context,delete_context,uvs_get_device_name_by_eid,uvs_create_agg_dev,uvs_delete_agg_dev` |
+| `rUB_urma_tp_exchange_channel_fail` | 交换 TP 信息/创建公知 Jetty 通道失败 | `exchange_tp_info,get_tp_list,set_tp_attr,get_tp_attr,modify_tp,create_jetty,create_jfr,create_jfc,bind_jetty,import_jetty,umq_create,umq_bind,umq_bind_info_get` |
+| `rUB_urma_driver_tp_write_fail` | 调用驱动接口写 TP 异常 | `modify_tp,set_tp_attr,get_tp_attr,get_tp_list,urma_cmd_modify_tp,urma_cmd_get_tp_list,urma_cmd_set_tp_attr,urma_cmd_get_tp_attr,umq_user_ctl,umq_transport_pool_resource_modify` |
+| `rUB_urma_jetty_create_fail` | Jetty 资源创建失败 | `create_jetty,create_jfr,create_jfs,create_jfc,create_jetty_grp,create_notifier,umq_create` |
+| `rUB_urma_jetty_release_fail` | Jetty 资源释放失败 | `delete_jetty,delete_jfr,delete_jfs,delete_jfc,delete_jetty_grp,free_jetty,free_jfr,free_jfs,free_jfc,delete_notifier,umq_destroy,umq_unbind` |
+| `rUB_urma_register_mem_fail` | 注册内存失败 | `register_seg,import_seg,ummu_allocate_tid,ummu_grant,obmm_export,obmm_export_useraddr` |
+| `rUB_urma_unregister_mem_fail` | 反注册内存失败 | `unregister_seg,unimport_seg,ummu_free_tid,ummu_ungrant,ummu_ungrant_by_token,obmm_unexport,obmm_unimport,obmm_unpreimport` |
+| `rUB_urma_cqe_error` | CQE/数据面完成错误（软件层） | `poll_jfc,rearm_jfc,flush_jetty,post_jetty_send_wr,post_jetty_recv_wr,post_jfs_wr` |
+| `rUB_urma_netlink_fail` | netlink/控制面失效 | `get_tp_list,set_tp_attr,get_tp_attr,get_net_addr_list,modify_tp,exchange_tp_info,urma_cmd_modify_tp,urma_cmd_get_tp_list,urma_cmd_set_tp_attr,urma_cmd_get_tp_attr,uvs_get_topo_info,uvs_get_topo_info_v2,uvs_get_path_set,uvs_lookup_main_ue_eid,umq_get_route_list,umq_user_ctl` |
+| `rUB_urma_lib_init_fail` | 用户态库初始化失败 | `urma_init,create_context,umq_init,get_device_list,get_device_by_name,get_eid_list` |
+| `rUB_urma_lib_uninit_fail` | 用户态库反初始化失败 | `urma_uninit,delete_context,umq_uninit,umq_destroy,umq_unbind` |
+| `rUB_module_load_fail` | 内核模块加载失败 | `init_module,finit_module`（LD_PRELOAD 拦截 libc 包装 + PATH 前置 `insmod/modprobe` 失败桩） |
+| `rUB_module_unload_fail` | 内核模块卸载失败 | `delete_module`（LD_PRELOAD 拦截 libc 包装 + PATH 前置 `rmmod/modprobe` 失败桩） |
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_link_create_fail --cmd="<urma_app>" --after=0
+dcat query  rUB_urma_link_create_fail
+dcat clean  rUB_urma_link_create_fail
+# 覆盖默认 API 列表
+dcat inject rUB_urma_cqe_error --cmd="<urma_app>" --api=poll_jfc,flush_jetty
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| cmd | inject 必填 | 命令字符串 | 在 LD_PRELOAD 下后台运行的命令 |
+| api | 可选 | 逗号分隔列表 | 覆盖该 UID 的默认 API 列表 |
+| after | 可选 | 非负整数 | 前 N 次放行（默认 0） |
+
+**危险等级**: 高 — 按场景导致建链/删链/设备/TP/资源/内存/CQE/控制面/初始化/模块操作失败。
+
+**补充说明**: clean/query 无需参数（按 UID 记录 pid）；日志 `/tmp/dcat-<uid>.log`；复用 `libdcat_urma_hook.so`。数据面**硬件**故障请使用 `rUB_ras_local`/`rUB_ras_protoc`/`rUB_ras_notify`/`rUB_fault_event`/`rUB_pcie_*`；文件句柄耗尽复用现有 `rPROC_fd_exhaust`；真实 bit 级数据错误可用 `urma_diag`（需 `-DDIAG_ENABLE_INJECT` 编译）的 `--inject <round>:<bit>`。
+
+---
+
+### 10.36 rUB_urma_tpn_exhaust — TPN/TPGN/DA ID 耗尽
+
+**UID**: `rUB_urma_tpn_exhaust`
+
+**描述**: 复用 `urma_diag` server 资源持有机制（同 `rUB_urma_jetty_exhaust`，含 `--seg_pre_jetty` 每 Jetty 独立段），通过创建大量 Jetty/JFS/JFC/Segment 耗尽 TPN/TPGN/DA 等 ID 资源。
+
+**实现原理**: 与 10.15 相同，仅 UID/默认日志前缀不同（`/tmp/dcat-<uid>-<dev>.pid|log`）。
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_tpn_exhaust --dev=udma1 --jettys=4096
+dcat query  rUB_urma_tpn_exhaust --dev=udma1
+dcat clean  rUB_urma_tpn_exhaust --dev=udma1
+```
+
+**参数可选范围**:
+
+| 参数 | 是否必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| dev | inject/clean 必填，query 可选 | 设备名 | URMA 设备名 |
+| jettys | 可选 | 正整数 | 占用资源数量（默认 1024） |
+| eid_idx | 可选 | 非负整数 | EID 索引，默认 0 |
+| port | 可选 | 端口号 | `urma_diag -P` 控制端口 |
+| extra | 可选 | 字符串 | 追加 `urma_diag` 参数 |
+
+**危险等级**: 高 — 大量占用 TPN/TPGN/DA 等 ID 资源会导致新连接/新资源创建失败。
+
+**补充说明**: 需要目标机安装 UMDK 工具 `urma_diag`；实际耗尽上限取决于设备资源；可用 `urma_admin perf`/`npu ... show dev <dev> tp` 观察；clean 幂等。
+
+---
+
+### 10.37 场景预设故障扩展（11 条）
+
+复用 `scenario_api_fail.sh`，按 UID 预设默认 API 列表（可用 `--api=` 覆盖）：
+
+| UID | 场景 | 默认 API |
+| --- | --- | --- |
+| `rUB_urma_async_event_fail` | 异步事件/通知失败 | `create_jfce,delete_jfce,wait_jfc,ack_jfc,wait_notify,ack_notify,get_async_event,ack_async_event` |
+| `rUB_urma_async_link_fail` | 异步建链/拆链失败 | `import_jetty_async,unimport_jetty_async,bind_jetty_async,unbind_jetty_async,advise_jfr_async` |
+| `rUB_urma_alloc_fail` | alloc 风格创建失败 | `alloc_jfc,alloc_jfs,alloc_jfr,alloc_jetty,create_jfce,alloc_token_id,alloc_token_id_ex` |
+| `rUB_urma_opt_fail` | 资源/上下文选项读写失败 | `set_jfc_opt,get_jfc_opt,set_jfs_opt,get_jfs_opt,set_jfr_opt,get_jfr_opt,set_jetty_opt,get_jetty_opt,set_context_opt` |
+| `rUB_urma_query_fail` | 查询/映射接口失败 | `query_jfs,query_jfr,query_jetty,get_rjetty,get_seg_ctx,get_eid_by_ip,get_ip_by_eid` |
+| `rUB_umq_interrupt_fail` | UMQ 中断/事件/通知失败 | `umq_rearm_interrupt,umq_get_cq_event,umq_interrupt_fd_get,umq_get_async_event,umq_transport_pool_eventfd_get,umq_notify,umq_ack_interrupt,umq_ack_async_event,umq_bind_info_get` |
+| `rUB_umq_dev_route_fail` | UMQ 设备/路由/创建失败 | `umq_dev_add,umq_get_route_list,umq_dev_info_get,umq_bind_info_get,umq_bind,umq_create,umq_state_set` |
+| `rUB_umq_dfx_fail` | UMQ 配置/日志/性能/追踪失败 | `umq_cfg_get,umq_user_ctl,umq_log_config_set,umq_mempool_state_get,umq_mempool_state_refresh,umq_stats_perf_start,umq_stats_perf_stop,umq_stats_trace_start,umq_stats_trace_stop` |
+| `rUB_umq_pool_resource_fail` | UMQ 传输池/内存池资源失败 | `umq_transport_pool_resource_create,umq_transport_pool_resource_destroy,umq_transport_pool_resource_modify,umq_transport_pool_eventfd_get,umq_mempool_state_get,umq_mempool_state_refresh` |
+| `rUB_umq_state_fail` | UMQ 创建/状态/绑定失败 | `umq_create,umq_state_set,umq_bind,umq_bind_info_get,umq_unbind,umq_destroy` |
+| `rUB_ubsocket_api_fail` | UBSocket 用户态 API 失败 | `ubsocket_init,ubsocket_init_options,ubsocket_set_logger,ubsocket_set_log_level,ubsocket_iobuf_allocate,ubsocket_uninit,ubsocket_iobuf_deallocate` |
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_async_event_fail --cmd="<urma_app>"
+dcat query  rUB_urma_async_event_fail
+dcat clean  rUB_urma_async_event_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖默认 API）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — 按场景导致异步事件/资源分配/选项/查询/UMQ 中断/DFX/池资源/UBSocket API 失败。
+
+**补充说明**: clean/query 无需参数（按 UID 记 pid）；日志 `/tmp/dcat-<uid>.log`；复用 `libdcat_urma_hook.so`。
+
+---
+
+### 10.38 UBSocket 环境变量预设（8 条）
+
+复用 `scenario_ubsocket_env.sh`，按 UID 预设环境变量（可用 `--extra=K=V,...` 追加）：
+
+| UID | 场景 | 默认环境变量 |
+| --- | --- | --- |
+| `rUB_ubsocket_protocol_degrade` | 强制回退 TCP | `UBS_ALLOWED_PROTOCOL=tcp` |
+| `rUB_ubsocket_flowctl_off` | 关闭流控/清零信用 | `UBS_FLOW_CONTROL=none,UBS_FC_TX_CREDIT_BYTES=0,UBS_FC_RX_CREDIT_BYTES=0` |
+| `rUB_ubsocket_buf_pool_small` | 缩小 buffer pool | `UBS_BUF_POOL_SPACE_SIZE=2,UBS_BUF_INIT_SIZE_MB=1,UBS_BUF_DIRECT_INIT_SIZE_MB=1,UBS_CONN_SHARED_BUF_PAGE_COUNT=1` |
+| `rUB_ubsocket_jetty_pool_small` | 缩小/独占 Jetty 池 | `UBS_JETTY_POOL_MODE=dedicated,UBS_JETTY_POOL_SHARED_TX_COUNT=1,UBS_JETTY_POOL_SHARED_RX_COUNT=4,UBS_JETTY_POOL_SHARED_TX_DEPTH=1` |
+| `rUB_ubsocket_connect_sync` | 同步连接模式 | `UBS_CONNECTS_MODE=sync,UBS_CONNECTS_POLL_THREAD_NUM=1` |
+| `rUB_ubsocket_poller_low` | 压低 poller/队列参数 | `UBS_POLLER_COUNT=1,UBS_POLLER_CQ_DEPTH=4096,UBS_POLL_BATCH_SIZE=16,UBS_RX_MAX_IN_FLIGHT=1` |
+| `rUB_ubsocket_fd_prealloc_off` | 关闭 fd 预分配 | `UBS_PRE_ALLOC_SYSTEM_FD_NUM=0` |
+| `rUB_ubsocket_timeouts` | 超时/冷却收紧 | `UBS_JFS_ERR_TIMEOUT=0,UBS_TX_ACK_TIMEOUT_MS=1,UBS_PORT_COOLDOWN_SEC=1` |
+
+**使用示例**:
+
+```bash
+dcat inject rUB_ubsocket_flowctl_off --cmd="<ubs_app>"
+dcat query  rUB_ubsocket_flowctl_off
+dcat clean  rUB_ubsocket_flowctl_off
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`extra`（可选，追加 `K=V` 列表）。
+
+**危险等级**: 高 — 可能导致协议回退、流控失效、资源池不足、连接模式退化或超时。
+
+**补充说明**: clean/query 无需参数（按 UID 记 pid）；日志 `/tmp/dcat-<uid>.log`；仅作用于本脚本启动的进程。
+
+---
+
+### 10.39 urma_admin 管理面扩展（5 条）
+
+| UID | 命令 | 必填参数 | 说明 |
+| --- | --- | --- | --- |
+| `rUB_urma_dev_ns` | `urma_admin dev set <dev> ns <netns>` | dev, netns | 设备移入指定 netns（inject-only） |
+| `rUB_urma_eid_ns` | `urma_admin eid set <dev> <idx> ns <netns>` | dev, idx, netns | EID 移入指定 netns（inject-only） |
+| `rUB_urma_dev_sl` | `urma_admin dev set <dev> sl --sl <sl> --priority <priority>` | dev, sl, priority | 修改 SL/优先级映射（priority 0-15，inject-only） |
+| `rUB_urma_main_ue_eid_flush` | `urma_admin main_ue_eid flush` | 无 | 清空主 UE EID 表（inject-only） |
+| `rUB_urma_main_ue_eid_delete` | `urma_admin main_ue_eid delete <eid>` | eid | 删除指定主 UE EID 表项（inject-only） |
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_dev_ns --dev=udma1 --netns=/proc/1/ns/net
+dcat inject rUB_urma_dev_sl --dev=udma1 --sl=3 --priority=2
+dcat inject rUB_urma_main_ue_eid_flush
+```
+
+**危险等级**: 高 — 影响设备/EID 可见性、QoS 映射或主 UE EID 解析，可能导致链路/通信失败。
+
+**补充说明**: 均需 root 与 `urma_admin`；`netns` 为网络命名空间路径（如 `/proc/<pid>/ns/net` 或 `/var/run/netns/<name>`）；inject-only，恢复需手动执行相反命令或重启。
+
+---
+
+### 10.40 场景预设故障扩展（URPC/DLock，8 条）
+
+复用 `scenario_api_fail.sh`，按 UID 预设默认 API 列表（可用 `--api=` 覆盖）：
+
+| UID | 场景 | 默认 API |
+| --- | --- | --- |
+| `rUB_urpc_init_fail` | URPC 初始化/配置/异步事件/allocator 失败 | `urpc_init,urpc_uninit,urpc_allocator_register,urpc_allocator_unregister,urpc_log_config_set,urpc_log_config_get,urpc_async_event_get,urpc_async_event_fd_get` |
+| `rUB_urpc_channel_fail` | URPC 通道/服务端 attach/refresh/detach 失败 | `urpc_channel_create,urpc_channel_destroy,urpc_channel_cfg_get,urpc_channel_cfg_set,urpc_channel_server_attach,urpc_channel_server_refresh,urpc_channel_server_detach,urpc_server_start` |
+| `rUB_urpc_queue_fail` | URPC 队列创建/销毁/修改/收包失败 | `urpc_queue_create,urpc_queue_destroy,urpc_queue_modify,urpc_queue_rx_post` |
+| `rUB_urpc_func_fail` | URPC 函数注册/调用/轮询/性能失败 | `urpc_func_register,urpc_func_unregister,urpc_func_call,urpc_func_poll,urpc_func_id_get,urpc_ctrl_msg_cb_register,urpc_perf_recorder_register,urpc_perf_recorder_unregister` |
+| `rUB_urpc_mem_fail` | URPC 内存段注册/远端访问失败 | `urpc_mem_seg_register,urpc_mem_seg_unregister,urpc_mem_seg_remote_access_enable,urpc_mem_seg_remote_access_disable` |
+| `rUB_dlock_init_fail` | DLock client/server 库初始化/启动失败 | `dclient_lib_init,dclient_lib_deinit,dserver_lib_init,dserver_lib_deinit,server_start,server_stop` |
+| `rUB_dlock_client_fail` | DLock 客户端 init/reinit/deinit/heartbeat 失败 | `client_init,client_reinit,client_deinit,client_heartbeat,client_reinit_done` |
+| `rUB_dlock_lock_fail` | DLock 锁获取/释放/加锁/解锁/批量锁失败 | `get_lock,release_lock,update_all_locks,trylock,lock,unlock,lock_extend,batch_get_lock,batch_release_lock,batch_trylock,batch_unlock,batch_lock_extend,lock_request_async,lock_result_check` |
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urpc_channel_fail --cmd="<urpc_app>"
+dcat query  rUB_urpc_channel_fail
+dcat clean  rUB_urpc_channel_fail
+```
+
+**参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖默认 API）；`after`（可选，默认 0）。
+
+**危险等级**: 高 — 按场景导致 URPC 通信/调用或 DLock 加锁/解锁失败。
+
+**补充说明**: clean/query 无需参数（按 UID 记 pid）；日志 `/tmp/dcat-<uid>.log`；复用 `libdcat_urma_hook.so`。DLock 的部分符号名较通用（如 `lock`/`unlock`/`trylock`/`client_init`），仅建议在隔离测试进程中启用。另：`rUB_module_load_fail`/`rUB_module_unload_fail` 现在同时通过 PATH 前置临时目录包装 `insmod/modprobe/rmmod`，覆盖直接发 syscall 的命令行场景。
+
+---
+
+### 10.41 底层错误注入（3 条）
+
+| UID | 作用 | 参数 | 说明 |
+| --- | --- | --- | --- |
+| `rUB_urma_diag_bitflip` | 通过 `urma_diag --inject` 注入数据面 bit 错误并校验检测 | dev, server_ip, inject（必填）；op, eid_idx, size, iters, port, extra（可选） | 运行 server+client 对；要求 `urma_diag` 以 `-DDIAG_ENABLE_INJECT` 编译；客户端返回 2（检出错误）视为注入成功；inject-only |
+| `rUB_pcie_aer` | 通过 `aer_inject` debugfs 注入 PCIe AER 错误 | pci（必填）；error_type（可选，默认 1） | 需 `CONFIG_PCIEAER_INJECT` + `aer_inject` 模块 + 已挂载 debugfs；写入格式/错误类型取值随内核版本（常见 0=可纠正、1=不可纠正非致命、2=不可纠正致命，需真机核实）；inject-only |
+| `rUB_kernel_einj` | 通过 ACPI EINJ debugfs 注入硬件错误 | error_type（必填）；param1..param4（可选） | 需 `CONFIG_ACPI_APEI_EINJ` + 已挂载 debugfs（`/sys/kernel/debug/apei/einj`）；`error_type` 取值参考 `available_error_type`；inject-only |
+
+**使用示例**:
+
+```bash
+dcat inject rUB_urma_diag_bitflip --dev=udma1 --server_ip=127.0.0.1 --inject=0:3,0:100
+dcat inject rUB_pcie_aer --pci=0000:01:00.0 --error_type=1
+dcat inject rUB_kernel_einj --error_type=0x8 --param1=0x0 --param2=0x1000
+```
+
+**危险等级**: 极高 — 注入硬件/数据面错误可能引起设备故障、业务报错或系统不稳定；仅限测试环境。
+
+**补充说明**: 均为 inject-only（无法自动 clean/query）；执行前确认设备/平台支持与恢复手段；`rUB_pcie_aer`/`rUB_kernel_einj` 需 root 且 debugfs 已挂载。
+
+---
+
+### 10.42 UMS/USOCK 故障（2 条）
+
+| UID | 作用 | 参数 | 说明 |
+| --- | --- | --- | --- |
+| `rUB_ums_agent_stop` | 停止 UMS（USOCK）agent 服务 | 无 | `systemctl stop ums_agent`；clean 启动；query 检查 active 状态；⚠️ 可能导致 USOCK/UMS 连接与鉴权失败 |
+| `rUB_ums_agent_auth_fail` | 使 UMS agent 鉴权参数异常 | uid, gid（可选，默认 0） | 写 `/sys/module/ums/parameters/ums_agent_uid`、`ums_agent_gid`（保存原值，clean 恢复）；query 校验当前值与原值不同；需 root 且 UMS 模块已加载 |
+
+**使用示例**:
+
+```bash
+dcat inject rUB_ums_agent_stop
+dcat clean  rUB_ums_agent_stop
+dcat inject rUB_ums_agent_auth_fail --uid=0 --gid=0
+dcat clean  rUB_ums_agent_auth_fail
+```
+
+**危险等级**: 高 — 影响 USOCK（UMS）连接的建立/鉴权与业务通信。
+
+**补充说明**: 需 root；`ums_agent_auth_fail` 依赖 `/sys/module/ums/parameters/`（UMS kernel module）；clean 幂等。CAM 组件以 Python/PyTorch 扩展与昇腾 kernel 为主，无独立 C 注入面，建议复用 `rNPU_*` 与 UB 底层故障（如 `rUB_ras_*`、`rUB_urma_*`）。
+
+---
+
+## 第十一章 Web 控制台（dcat serve）
+
+### 11.1 概述
 
 `dcat serve` 在二进制内内置 HTTP 控制平面 + 静态前端（`src/web/`），把故障目录、活跃注入、历史记录搬到浏览器。默认**只读**（`--allow-write` 开启注入/清理），无外部 HTTP 依赖。
 
-### 10.2 命令
+### 11.2 命令
 
 ```bash
 # 只读模式（默认），绑定 0.0.0.0（默认全网可访问，浏览器/远程访问即可用；
@@ -2151,7 +3394,7 @@ dcat serve --port 8080
 dcat serve --port 8080 --bind 0.0.0.0 --allow-write
 ```
 
-### 10.3 参数
+### 11.3 参数
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -2160,7 +3403,7 @@ dcat serve --port 8080 --bind 0.0.0.0 --allow-write
 | `--webroot DIR` | 内置 | 自定义静态前端目录（覆盖内置 `src/web/`） |
 | `--allow-write` | 关闭 | 开启注入/清理写操作（默认只读） |
 
-### 10.4 API 端点
+### 11.4 API 端点
 
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |
@@ -2170,7 +3413,7 @@ dcat serve --port 8080 --bind 0.0.0.0 --allow-write
 | `/api/inject` | POST | 注入故障（需 `--allow-write`） |
 | `/api/clean` | POST | 清理故障（需 `--allow-write`） |
 
-### 10.5 安全
+### 11.5 安全
 
 - `realpath()` 路径穿越防护
 - `%2e` URL 编码检测
