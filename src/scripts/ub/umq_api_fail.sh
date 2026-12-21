@@ -4,7 +4,7 @@
 #         umq_post,umq_poll,umq_enqueue,umq_dev_add,umq_get_route_list,umq_state_set,
 #         umq_transport_pool_resource_create,umq_transport_pool_resource_destroy,umq_mempool_state_get,
 #         umq_bind_info_get,umq_get_async_event,umq_cfg_get,umq_user_ctl,umq_uninit,
-#         umq_transport_pool_resource_modify
+#         umq_transport_pool_resource_modify,umq_rearm_interrupt
 # after = number of calls to let through before failing (default 0 = fail from first call)
 # cmd   = command to run under LD_PRELOAD (required; runs in background, clean kills it)
 . "$(dirname "$0")/_common.sh"
@@ -17,7 +17,7 @@ LOG="/tmp/dcat-rUB_umq_api_fail-${api}.log"
 validate_api_list() {
     for t in $(printf '%s' "$1" | tr ',' ' '); do
         case "$t" in
-            umq_init|umq_create|umq_destroy|umq_bind|umq_unbind|umq_post|umq_poll|umq_enqueue|umq_dev_add|umq_get_route_list|umq_state_set|umq_transport_pool_resource_create|umq_transport_pool_resource_destroy|umq_mempool_state_get|umq_bind_info_get|umq_get_async_event|umq_cfg_get|umq_user_ctl|umq_uninit|umq_transport_pool_resource_modify|umq_notify|umq_ack_interrupt|umq_ack_async_event|umq_get_cq_event|umq_interrupt_fd_get|umq_transport_pool_eventfd_get|umq_dev_info_get|umq_mempool_state_refresh|umq_log_config_set|umq_stats_perf_start|umq_stats_perf_stop|umq_stats_trace_start|umq_stats_trace_stop) ;;
+            umq_init|umq_create|umq_destroy|umq_bind|umq_unbind|umq_post|umq_poll|umq_enqueue|umq_dev_add|umq_get_route_list|umq_state_set|umq_transport_pool_resource_create|umq_transport_pool_resource_destroy|umq_mempool_state_get|umq_bind_info_get|umq_get_async_event|umq_cfg_get|umq_user_ctl|umq_uninit|umq_transport_pool_resource_modify|umq_notify|umq_ack_interrupt|umq_ack_async_event|umq_get_cq_event|umq_rearm_interrupt|umq_interrupt_fd_get|umq_transport_pool_eventfd_get|umq_dev_info_get|umq_mempool_state_refresh|umq_log_config_set|umq_stats_perf_start|umq_stats_perf_stop|umq_stats_trace_start|umq_stats_trace_stop) ;;
             *) echo "unsupported UMQ api: '$t'" >&2; return 1 ;;
         esac
     done

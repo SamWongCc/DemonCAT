@@ -41,6 +41,11 @@ case "${DCAT_OP:-inject}" in
         set -- urma_diag --op "$op" -d "$dev" --eid_idx "$eid_idx" -s "$size" -n "$iters" \
             --pattern_index 1 --tp_aware --ctp --enable_ipv6 --bind_ip "$server_ip"
         if [ -n "$port" ]; then set -- "$@" -P "$port"; fi
+        # --inject must be active on the verifying side: server for write, client for read;
+        # pass it to both sides (same as urma_diag diag_test_suite.sh).
+        for inj in $(printf '%s' "$inject" | tr ',' ' '); do
+            set -- "$@" --inject "$inj"
+        done
         # shellcheck disable=SC2086
         setsid "$@" $extra > "$SLOG" 2>&1 &
         spid=$!

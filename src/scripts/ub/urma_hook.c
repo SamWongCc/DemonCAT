@@ -498,7 +498,7 @@ static atomic_long c_query_jfs, c_query_jfr, c_query_jetty, c_set_ctx_opt, c_get
 static atomic_long c_import_jetty_async, c_unimport_jetty_async, c_bind_jetty_async, c_unbind_jetty_async;
 static atomic_long c_wait_jfc, c_ack_jfc, c_get_async_ev, c_ack_async_ev, c_wait_notify, c_ack_notify;
 static atomic_long c_post_jfr_wr, c_flush_jfs, c_get_eid_by_ip, c_get_ip_by_eid;
-static atomic_long c_umq_notify, c_umq_ack_int, c_umq_ack_async, c_umq_get_cq_ev, c_umq_int_fd;
+static atomic_long c_umq_notify, c_umq_ack_int, c_umq_ack_async, c_umq_get_cq_ev, c_umq_int_fd, c_umq_rearm;
 static atomic_long c_umq_tp_evfd, c_umq_dev_info, c_umq_mempool_refresh, c_umq_log_cfg;
 static atomic_long c_umq_perf_start, c_umq_perf_stop, c_umq_trace_start, c_umq_trace_stop;
 static atomic_long c_ubs_init, c_ubs_init_opt, c_ubs_uninit, c_ubs_set_logger, c_ubs_set_loglevel;
@@ -620,6 +620,12 @@ int umq_get_cq_event(uint64_t umqh, void *option) {
     if (!real) real = (int (*)(uint64_t, void *))real_sym(RTLD_NEXT, "umq_get_cq_event");
     if (should_fail("umq_get_cq_event", &c_umq_get_cq_ev)) return -1;
     return real ? real(umqh, option) : -1;
+}
+int umq_rearm_interrupt(uint64_t umqh, int solicited, void *option) {
+    static int (*real)(uint64_t, int, void *);
+    if (!real) real = (int (*)(uint64_t, int, void *))real_sym(RTLD_NEXT, "umq_rearm_interrupt");
+    if (should_fail("umq_rearm_interrupt", &c_umq_rearm)) return -1;
+    return real ? real(umqh, solicited, option) : -1;
 }
 int umq_interrupt_fd_get(uint64_t umqh, void *option) {
     static int (*real)(uint64_t, void *);
@@ -1468,6 +1474,7 @@ static void *find_hook(const char *name) {
     if (strcmp(name, "umq_ack_interrupt") == 0) return (void *)umq_ack_interrupt;
     if (strcmp(name, "umq_ack_async_event") == 0) return (void *)umq_ack_async_event;
     if (strcmp(name, "umq_get_cq_event") == 0) return (void *)umq_get_cq_event;
+    if (strcmp(name, "umq_rearm_interrupt") == 0) return (void *)umq_rearm_interrupt;
     if (strcmp(name, "umq_interrupt_fd_get") == 0) return (void *)umq_interrupt_fd_get;
     if (strcmp(name, "umq_transport_pool_eventfd_get") == 0) return (void *)umq_transport_pool_eventfd_get;
     if (strcmp(name, "umq_dev_info_get") == 0) return (void *)umq_dev_info_get;
