@@ -12,6 +12,7 @@ api=${DCAT_PARAM_API:-}
 after=${DCAT_PARAM_AFTER:-0}
 cmd=${DCAT_PARAM_CMD:-}
 SIDECAR="/tmp/dcat-rUB_umq_api_fail-${api}.pid"
+HITS="/tmp/dcat-rUB_umq_api_fail-${api}.hits"
 LOG="/tmp/dcat-rUB_umq_api_fail-${api}.log"
 
 validate_api_list() {
@@ -51,8 +52,9 @@ case "${DCAT_OP:-inject}" in
             echo "UMQ api_fail already active for api '$api' (clean first)" >&2
             exit 1
         fi
-        rm -f "$SIDECAR"
+        rm -f "$SIDECAR" "$HITS"
         DCAT_URMA_HOOK_API="$api" DCAT_URMA_HOOK_AFTER="$after" \
+            DCAT_HOOK_EVENT_FILE="$HITS" \
             LD_PRELOAD="$hook${LD_PRELOAD:+:$LD_PRELOAD}" \
             setsid sh -c "$cmd" > "$LOG" 2>&1 &
         pid=$!
@@ -61,7 +63,7 @@ case "${DCAT_OP:-inject}" in
         if ! kill -0 "$pid" 2>/dev/null; then
             echo "launched command exited immediately (api=$api); log:" >&2
             tail -5 "$LOG" >&2 2>/dev/null
-            rm -f "$SIDECAR"
+            rm -f "$SIDECAR" "$HITS"
             exit 1
         fi
         echo "started cmd under UMQ API hook (api=$api after=$after pid=$pid)"
@@ -84,6 +86,7 @@ case "${DCAT_OP:-inject}" in
             rm -f "$f"; cleaned=1
         done
         [ "$cleaned" = 1 ] || echo "no active UMQ api_fail injection"
+        rm -f /tmp/dcat-rUB_umq_api_fail-*.hits
         exit 0
         ;;
     query)
@@ -96,8 +99,11 @@ case "${DCAT_OP:-inject}" in
             [ -f "$f" ] || continue
             pid=$(cat "$f" 2>/dev/null)
             key=${f##*/dcat-rUB_umq_api_fail-}; key=${key%.pid}
-            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-                echo "FAULT CONFIRMED: UMQ api_fail active (api=$key pid=$pid)"; found=1
+            hf="/tmp/dcat-rUB_umq_api_fail-${key}.hits"
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ub_hits_contains_any "$hf" "$key"; then
+                echo "FAULT CONFIRMED: UMQ api_fail active and triggered (api=$key pid=$pid)"; found=1
+            elif [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+                echo "FAULT NOT VERIFIED: UMQ api_fail process alive (pid=$pid) but no hooked API triggered yet"
             fi
         done
         [ "$found" = 1 ] && exit 0 || { echo "FAULT NOT ACTIVE"; exit 1; }

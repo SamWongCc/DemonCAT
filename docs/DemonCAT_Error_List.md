@@ -1,6 +1,6 @@
 # DemonCAT 故障目录
 
-当前共 145 条故障，覆盖 CPU / 内存 / 存储 / 网络 / 进程 / NPU / UB / Docker / 文件系统 / 系统十个模块。
+当前共 143 条故障，覆盖 CPU / 内存 / 存储 / 网络 / 进程 / NPU / UB / Docker / 文件系统 / 系统十个模块。
 
 ## CPU 模块（5 条）
 
@@ -105,7 +105,7 @@
 | `rSYS_panic` | — | — | Kernel panic via sysrq 'c' (inject-only, irreversible) |
 | `rSYS_poweroff` | mode | — | Machine power off / reboot (inject-only, irreversible; mode=0 reboot, 1 poweroff) |
 
-## UB 模块（87 条）
+## UB 模块（85 条）
 
 | UID | 必填参数 | 可选参数 | 说明 |
 | --- | --- | --- | --- |
@@ -188,9 +188,7 @@
 | `rUB_urpc_queue_fail` | cmd | api,after | URPC queue create/destroy/modify/rx_post failure via LD_PRELOAD hook |
 | `rUB_urpc_func_fail` | cmd | api,after | URPC function register/call/poll/perf failure via LD_PRELOAD hook |
 | `rUB_urpc_mem_fail` | cmd | api,after | URPC memory segment register/remote-access failure via LD_PRELOAD hook |
-| `rUB_dlock_init_fail` | cmd | api,after | DLock client/server library init/deinit/start/stop failure via LD_PRELOAD hook |
-| `rUB_dlock_client_fail` | cmd | api,after | DLock client init/reinit/deinit/heartbeat failure via LD_PRELOAD hook |
-| `rUB_dlock_lock_fail` | cmd | api,after | DLock get/release/lock/unlock/batch lock failure via LD_PRELOAD hook |
+| `rUB_dlock_init_fail` | cmd | api,after | DLock client/server library init/deinit failure via LD_PRELOAD hook |
 | `rUB_urma_diag_bitflip` | dev,server_ip,inject | op,eid_idx,size,iters,port,extra | Inject data-plane bit errors via urma_diag --inject (inject-only) |
 | `rUB_pcie_aer` | pci | error_type | Inject PCIe AER error via aer_inject debugfs (inject-only) |
 | `rUB_kernel_einj` | error_type | param1,param2,param3,param4 | Inject hardware error via ACPI EINJ debugfs (inject-only) |

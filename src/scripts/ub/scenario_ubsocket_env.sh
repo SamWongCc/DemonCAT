@@ -7,6 +7,7 @@ uid=${DCAT_UID:-}
 cmd=${DCAT_PARAM_CMD:-}
 extra=${DCAT_PARAM_EXTRA:-}
 SIDECAR="/tmp/dcat-${uid}.pid"
+ENVFILE="/tmp/dcat-${uid}.envs"
 LOG="/tmp/dcat-${uid}.log"
 
 preset_envs() {
@@ -61,7 +62,8 @@ case "${DCAT_OP:-inject}" in
             echo "$uid already active (clean first)" >&2
             exit 1
         fi
-        rm -f "$SIDECAR"
+        rm -f "$SIDECAR" "$ENVFILE"
+        printf '%s\n' "$envs" > "$ENVFILE"
         env_vars=$(printf '%s' "$envs" | tr ',' ' ')
         # shellcheck disable=SC2086
         env $env_vars setsid sh -c "$cmd" > "$LOG" 2>&1 &
@@ -71,7 +73,7 @@ case "${DCAT_OP:-inject}" in
         if ! kill -0 "$pid" 2>/dev/null; then
             echo "launched command exited immediately ($uid); log:" >&2
             tail -5 "$LOG" >&2 2>/dev/null
-            rm -f "$SIDECAR"
+            rm -f "$SIDECAR" "$ENVFILE"
             exit 1
         fi
         echo "started $uid (envs=$envs pid=$pid)"
@@ -89,14 +91,18 @@ case "${DCAT_OP:-inject}" in
         else
             echo "no active $uid injection"
         fi
+        rm -f "$ENVFILE"
         exit 0
         ;;
     query)
         if [ -f "$SIDECAR" ]; then
             pid=$(cat "$SIDECAR" 2>/dev/null)
             if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-                echo "FAULT CONFIRMED: $uid active (pid=$pid)"
-                exit 0
+                if [ -s "$ENVFILE" ] && ub_envs_applied "$pid" "$(cat "$ENVFILE")"; then
+                    echo "FAULT CONFIRMED: $uid active and applied (pid=$pid)"
+                    exit 0
+                fi
+                echo "FAULT NOT VERIFIED: $uid process alive (pid=$pid) but expected env vars not found"
             fi
         fi
         echo "FAULT NOT ACTIVE"

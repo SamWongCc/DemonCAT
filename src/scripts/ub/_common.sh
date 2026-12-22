@@ -72,3 +72,28 @@ ub_validate_service() {
     esac
     return 0
 }
+
+# ub_hits_contains_any <hits_file> <api_csv>: at least one configured API token was actually triggered.
+ub_hits_contains_any() {
+    _hc_file="$1"
+    _hc_list="$2"
+    [ -s "$_hc_file" ] || return 1
+    for _hc_tok in $(printf '%s' "$_hc_list" | tr ',' ' '); do
+        [ -n "$_hc_tok" ] || continue
+        grep -qxF -- "$_hc_tok" "$_hc_file" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+# ub_envs_applied <pid> <envs_csv>: /proc/<pid>/environ contains every K=V pair.
+ub_envs_applied() {
+    _ha_pid="$1"
+    _ha_list="$2"
+    [ -r "/proc/$_ha_pid/environ" ] || return 1
+    _ha_envs=$(tr '\0' '\n' < "/proc/$_ha_pid/environ" 2>/dev/null)
+    for _ha_pair in $(printf '%s' "$_ha_list" | tr ',' ' '); do
+        [ -n "$_ha_pair" ] || continue
+        printf '%s\n' "$_ha_envs" | grep -qxF -- "$_ha_pair" || return 1
+    done
+    return 0
+}

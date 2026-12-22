@@ -21,7 +21,7 @@ const MODULES = [
 
 const MODULE_MAP = Object.fromEntries(MODULES.map(m => [m.key, m]));
 
-/* ----------- 故障目录(145 条, 10 模块, 来自 config/demoncat.conf) ----------- */
+/* ----------- 故障目录(143 条, 10 模块, 来自 config/demoncat.conf) ----------- */
 // 字段: module, uid, required[], optional[{name, default}], desc
 const FAULT_CATALOG = [
   /* CPU 5 */
@@ -340,11 +340,7 @@ const FAULT_CATALOG = [
   { module:"ub", uid:"rUB_urpc_mem_fail", required:["cmd"], optional:[{name:"api",default:""},{name:"after",default:"0"}],
     desc:"URPC memory segment register/remote-access failure via LD_PRELOAD hook" },
   { module:"ub", uid:"rUB_dlock_init_fail", required:["cmd"], optional:[{name:"api",default:""},{name:"after",default:"0"}],
-    desc:"DLock client/server library init/deinit/start/stop failure via LD_PRELOAD hook" },
-  { module:"ub", uid:"rUB_dlock_client_fail", required:["cmd"], optional:[{name:"api",default:""},{name:"after",default:"0"}],
-    desc:"DLock client init/reinit/deinit/heartbeat failure via LD_PRELOAD hook" },
-  { module:"ub", uid:"rUB_dlock_lock_fail", required:["cmd"], optional:[{name:"api",default:""},{name:"after",default:"0"}],
-    desc:"DLock get/release/lock/unlock/batch lock failure via LD_PRELOAD hook" },
+    desc:"DLock client/server library init/deinit failure via LD_PRELOAD hook" },
   { module:"ub", uid:"rUB_urma_diag_bitflip", required:["dev","server_ip","inject"],
     optional:[{name:"op",default:"write"},{name:"eid_idx",default:"0"},{name:"size",default:"16M"},{name:"iters",default:"1"},{name:"port",default:""},{name:"extra",default:""}],
     desc:"Inject data-plane bit errors via urma_diag --inject (requires DIAG_ENABLE_INJECT build; inject-only)" },
@@ -968,7 +964,7 @@ async function doCleanAll() {
 
 /* 特性 strip(上下文简介,不抢主视觉) */
 const FEATURES = [
-  { icon: "⚙", name: "10 模块覆盖", desc: "CPU/存储/网络/进程/内存/文件系统/Docker/NPU/系统/UB 共 145 条故障" },
+  { icon: "⚙", name: "10 模块覆盖", desc: "CPU/存储/网络/进程/内存/文件系统/Docker/NPU/系统/UB 共 143 条故障" },
   { icon: "🔌", name: "插件化故障", desc: "加一个故障 = 加脚本 + 配置一行" },
   { icon: "🛡", name: "预检护栏", desc: "参数校验 + 同资源重注入拒绝" },
   { icon: "📊", name: "状态跟踪", desc: "state.json 持久化,断电不丢" },

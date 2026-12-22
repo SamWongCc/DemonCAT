@@ -14,23 +14,119 @@
  */
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <link.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 typedef void *(*real_dlsym_fn)(void *, const char *);
 
+static _Atomic(real_dlsym_fn) g_real_dlsym;
+static atomic_flag g_dlsym_lock = ATOMIC_FLAG_INIT;
+static _Thread_local int g_in_dlsym;
+
 static real_dlsym_fn get_real_dlsym(void) {
-    real_dlsym_fn fn = (real_dlsym_fn)dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.2.5");
-    if (!fn) fn = (real_dlsym_fn)dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.34");
+    real_dlsym_fn fn = atomic_load(&g_real_dlsym);
+    if (fn) return fn;
+    while (atomic_flag_test_and_set(&g_dlsym_lock)) { /* spin */ }
+    fn = atomic_load(&g_real_dlsym);
+    if (!fn) {
+        fn = (real_dlsym_fn)dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.2.5");
+        if (!fn) fn = (real_dlsym_fn)dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.34");
+        atomic_store(&g_real_dlsym, fn);
+    }
+    atomic_flag_clear(&g_dlsym_lock);
     return fn;
 }
 
-static void *real_sym(void *handle, const char *name) {
+static void *real_sym_raw(void *handle, const char *name) {
     real_dlsym_fn fn = get_real_dlsym();
     return fn ? fn(handle, name) : NULL;
+}
+
+/* Fallback for target libraries loaded with RTLD_LOCAL: use RTLD_NOLOAD handle. */
+static void *real_sym_target(const char *name) {
+    const char *sonames[8] = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    static const char *urma_libs[] = {"liburma.so.0", "liburma.so", "libuvs.so.0", "libuvs.so"};
+    static const char *umq_libs[] = {"libumq.so.0", "libumq.so"};
+    static const char *ubs_libs[] = {"libubsocket.so.0", "libubsocket.so"};
+    static const char *urpc_libs[] = {"liburpc.so.0", "liburpc.so"};
+    static const char *ummu_libs[] = {"libummu.so.0", "libummu.so"};
+    static const char *obmm_libs[] = {"libobmm.so.0", "libobmm.so"};
+    static const char *dlock_libs[] = {"libdlock_client.so", "libdlock_server.so", "libdlock.so",
+                                       "libulock.so.0", "libulock.so"};
+    size_t n = 0;
+    if (strncmp(name, "urma_", 5) == 0 || strncmp(name, "uvs_", 4) == 0) {
+        for (n = 0; n < 4; n++) sonames[n] = urma_libs[n];
+    } else if (strncmp(name, "umq_", 4) == 0) {
+        for (n = 0; n < 2; n++) sonames[n] = umq_libs[n];
+    } else if (strncmp(name, "ubsocket_", 9) == 0) {
+        for (n = 0; n < 2; n++) sonames[n] = ubs_libs[n];
+    } else if (strncmp(name, "urpc_", 5) == 0) {
+        for (n = 0; n < 2; n++) sonames[n] = urpc_libs[n];
+    } else if (strncmp(name, "ummu_", 5) == 0) {
+        for (n = 0; n < 2; n++) sonames[n] = ummu_libs[n];
+    } else if (strncmp(name, "obmm_", 5) == 0) {
+        for (n = 0; n < 2; n++) sonames[n] = obmm_libs[n];
+    } else if (strncmp(name, "dclient_", 8) == 0 || strncmp(name, "dserver_", 8) == 0 ||
+               strncmp(name, "get_client_debug", 8) == 0 || strncmp(name, "clear_client_debug", 8) == 0 ||
+               strncmp(name, "get_server_debug", 8) == 0 || strncmp(name, "clear_server_debug", 8) == 0) {
+        for (n = 0; n < sizeof(dlock_libs) / sizeof(dlock_libs[0]); n++) sonames[n] = dlock_libs[n];
+    } else {
+        return NULL;
+    }
+    for (size_t i = 0; i < n; i++) {
+        void *h = dlopen(sonames[i], RTLD_LAZY | RTLD_NOLOAD);
+        if (!h) continue;
+        void *sym = real_sym_raw(h, name);
+        dlclose(h);
+        if (sym) return sym;
+    }
+    return NULL;
+}
+
+static void *real_sym(void *handle, const char *name) {
+    void *sym = real_sym_raw(handle, name);
+    if (!sym && (handle == RTLD_NEXT || handle == RTLD_DEFAULT)) sym = real_sym_target(name);
+    return sym;
+}
+
+static int handle_is_target(void *handle) {
+    if (handle == RTLD_DEFAULT || handle == RTLD_NEXT) return 1;
+    struct link_map *lm = NULL;
+    if (dlinfo(handle, RTLD_DI_LINKMAP, &lm) != 0 || !lm || !lm->l_name) return 0;
+    const char *base = strrchr(lm->l_name, '/');
+    base = base ? base + 1 : lm->l_name;
+    static const char *targets[] = {"liburma", "libumq", "libuvs", "libubsocket", "liburpc",
+                                    "libummu", "libobmm", "libdlock", "libulock"};
+    for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
+        if (strncmp(base, targets[i], strlen(targets[i])) == 0) return 1;
+    }
+    return 0;
+}
+
+static void *fail_null_errno(void) {
+    errno = EINVAL;
+    return NULL;
+}
+
+static void record_hit(const char *name) {
+    const char *path = getenv("DCAT_HOOK_EVENT_FILE");
+    if (!path || !path[0]) return;
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return;
+    size_t len = strlen(name);
+    char buf[128];
+    if (len > sizeof(buf) - 2) len = sizeof(buf) - 2;
+    memcpy(buf, name, len);
+    buf[len] = '\n';
+    ssize_t wr = write(fd, buf, len + 1);
+    (void)wr;
+    close(fd);
 }
 
 static int api_enabled(const char *name) {
@@ -55,7 +151,11 @@ static int should_fail(const char *name, atomic_long *counter) {
     const char *a = getenv("DCAT_URMA_HOOK_AFTER");
     long after = (a && a[0]) ? atol(a) : 0;
     long n = atomic_fetch_add(counter, 1) + 1;
-    return n > after;
+    if (n > after) {
+        record_hit(name);
+        return 1;
+    }
+    return 0;
 }
 
 /* ---- create / import APIs return pointers (NULL on failure) ---- */
@@ -76,8 +176,8 @@ static atomic_long c_create_jfc, c_delete_jfc;
 void *urma_create_jetty(void *ctx, void *cfg) {
     static create_jetty_fn real;
     if (!real) real = (create_jetty_fn)real_sym(RTLD_NEXT, "urma_create_jetty");
-    if (should_fail("create_jetty", &c_create_jetty)) return NULL;
-    return real ? real(ctx, cfg) : NULL;
+    if (should_fail("create_jetty", &c_create_jetty)) return fail_null_errno();
+    return real ? real(ctx, cfg) : fail_null_errno();
 }
 
 int urma_delete_jetty(void *jetty) {
@@ -90,8 +190,8 @@ int urma_delete_jetty(void *jetty) {
 void *urma_import_jetty(void *ctx, void *rjetty, void *token) {
     static import_jetty_fn real;
     if (!real) real = (import_jetty_fn)real_sym(RTLD_NEXT, "urma_import_jetty");
-    if (should_fail("import_jetty", &c_import_jetty)) return NULL;
-    return real ? real(ctx, rjetty, token) : NULL;
+    if (should_fail("import_jetty", &c_import_jetty)) return fail_null_errno();
+    return real ? real(ctx, rjetty, token) : fail_null_errno();
 }
 
 int urma_unimport_jetty(void *tjetty) {
@@ -118,8 +218,8 @@ int urma_unbind_jetty(void *jetty) {
 void *urma_create_jfr(void *ctx, void *cfg) {
     static create_jfr_fn real;
     if (!real) real = (create_jfr_fn)real_sym(RTLD_NEXT, "urma_create_jfr");
-    if (should_fail("create_jfr", &c_create_jfr)) return NULL;
-    return real ? real(ctx, cfg) : NULL;
+    if (should_fail("create_jfr", &c_create_jfr)) return fail_null_errno();
+    return real ? real(ctx, cfg) : fail_null_errno();
 }
 
 int urma_delete_jfr(void *jfr) {
@@ -132,8 +232,8 @@ int urma_delete_jfr(void *jfr) {
 void *urma_create_jfs(void *ctx, void *cfg) {
     static create_jfs_fn real;
     if (!real) real = (create_jfs_fn)real_sym(RTLD_NEXT, "urma_create_jfs");
-    if (should_fail("create_jfs", &c_create_jfs)) return NULL;
-    return real ? real(ctx, cfg) : NULL;
+    if (should_fail("create_jfs", &c_create_jfs)) return fail_null_errno();
+    return real ? real(ctx, cfg) : fail_null_errno();
 }
 
 int urma_delete_jfs(void *jfs) {
@@ -146,8 +246,8 @@ int urma_delete_jfs(void *jfs) {
 void *urma_create_jfc(void *ctx, void *cfg) {
     static create_jfc_fn real;
     if (!real) real = (create_jfc_fn)real_sym(RTLD_NEXT, "urma_create_jfc");
-    if (should_fail("create_jfc", &c_create_jfc)) return NULL;
-    return real ? real(ctx, cfg) : NULL;
+    if (should_fail("create_jfc", &c_create_jfc)) return fail_null_errno();
+    return real ? real(ctx, cfg) : fail_null_errno();
 }
 
 int urma_delete_jfc(void *jfc) {
@@ -172,7 +272,7 @@ static atomic_long c_import_jetty_ex, c_bind_jetty_ex;
 static atomic_long c_advise_jetty, c_unadvise_jetty, c_advise_jfr, c_advise_jfr_async, c_unadvise_jfr;
 static atomic_long c_get_tpn, c_modify_tp, c_get_tp_list, c_set_tp_attr, c_get_tp_attr, c_get_net_addr;
 static atomic_long c_alloc_token, c_alloc_token_ex, c_free_token;
-static atomic_long c_create_jgrp, c_delete_jgrp, c_create_notifier, c_delete_notifier, c_exchange_tp;
+static atomic_long c_create_jgrp, c_delete_jgrp, c_create_notifier, c_delete_notifier;
 static atomic_long c_umq_bind_info, c_umq_get_async, c_umq_cfg_get, c_umq_user_ctl;
 static atomic_long c_uvs_create_agg, c_uvs_delete_agg, c_uvs_dev_name, c_uvs_set_topo, c_uvs_set_share_topo;
 static atomic_long c_uvs_ins_main, c_uvs_ins_main_b, c_uvs_del_main, c_uvs_lookup_main, c_uvs_flush_main;
@@ -199,22 +299,51 @@ static atomic_long c_uvs_get_topo, c_uvs_get_topo_v2, c_uvs_get_path_set;
         if (should_fail(tok, &ctr)) return fail_errno(); \
         return real ? real(a, b, c) : fail_errno(); \
     }
+/* URMA urma_status_t APIs: failure must be a valid URMA status code (URMA_EINVAL = EINVAL). */
+#define DEF_URMA_ST1(sym, tok, ctr) \
+    int sym(void *a) { \
+        static int (*real)(void *); \
+        if (!real) real = (int (*)(void *))real_sym(RTLD_NEXT, #sym); \
+        if (should_fail(tok, &ctr)) return EINVAL; \
+        return real ? real(a) : EINVAL; \
+    }
+#define DEF_URMA_ST2(sym, tok, ctr) \
+    int sym(void *a, void *b) { \
+        static int (*real)(void *, void *); \
+        if (!real) real = (int (*)(void *, void *))real_sym(RTLD_NEXT, #sym); \
+        if (should_fail(tok, &ctr)) return EINVAL; \
+        return real ? real(a, b) : EINVAL; \
+    }
+#define DEF_URMA_ST3(sym, tok, ctr) \
+    int sym(void *a, void *b, void *c) { \
+        static int (*real)(void *, void *, void *); \
+        if (!real) real = (int (*)(void *, void *, void *))real_sym(RTLD_NEXT, #sym); \
+        if (should_fail(tok, &ctr)) return EINVAL; \
+        return real ? real(a, b, c) : EINVAL; \
+    }
+#define DEF_URMA_OPT(sym, tok, ctr) \
+    int sym(void *obj, uint64_t opt, void *buf, uint32_t len) { \
+        static int (*real)(void *, uint64_t, void *, uint32_t); \
+        if (!real) real = (int (*)(void *, uint64_t, void *, uint32_t))real_sym(RTLD_NEXT, #sym); \
+        if (should_fail(tok, &ctr)) return EINVAL; \
+        return real ? real(obj, opt, buf, len) : EINVAL; \
+    }
 
-DEF_INT2(urma_modify_jfc, "modify_jfc", c_modify_jfc)
-DEF_INT1(urma_active_jfc, "active_jfc", c_active_jfc)
-DEF_INT1(urma_deactive_jfc, "deactive_jfc", c_deactive_jfc)
-DEF_INT1(urma_free_jfc, "free_jfc", c_free_jfc)
-DEF_INT2(urma_modify_jfs, "modify_jfs", c_modify_jfs)
-DEF_INT1(urma_active_jfs, "active_jfs", c_active_jfs)
-DEF_INT1(urma_deactive_jfs, "deactive_jfs", c_deactive_jfs)
-DEF_INT1(urma_free_jfs, "free_jfs", c_free_jfs)
-DEF_INT2(urma_modify_jfr, "modify_jfr", c_modify_jfr)
-DEF_INT1(urma_active_jfr, "active_jfr", c_active_jfr)
-DEF_INT1(urma_deactive_jfr, "deactive_jfr", c_deactive_jfr)
-DEF_INT1(urma_free_jfr, "free_jfr", c_free_jfr)
-DEF_INT1(urma_active_jetty, "active_jetty", c_active_jetty)
-DEF_INT1(urma_deactive_jetty, "deactive_jetty", c_deactive_jetty)
-DEF_INT1(urma_free_jetty, "free_jetty", c_free_jetty)
+DEF_URMA_ST2(urma_modify_jfc, "modify_jfc", c_modify_jfc)
+DEF_URMA_ST1(urma_active_jfc, "active_jfc", c_active_jfc)
+DEF_URMA_ST1(urma_deactive_jfc, "deactive_jfc", c_deactive_jfc)
+DEF_URMA_ST1(urma_free_jfc, "free_jfc", c_free_jfc)
+DEF_URMA_ST2(urma_modify_jfs, "modify_jfs", c_modify_jfs)
+DEF_URMA_ST1(urma_active_jfs, "active_jfs", c_active_jfs)
+DEF_URMA_ST1(urma_deactive_jfs, "deactive_jfs", c_deactive_jfs)
+DEF_URMA_ST1(urma_free_jfs, "free_jfs", c_free_jfs)
+DEF_URMA_ST2(urma_modify_jfr, "modify_jfr", c_modify_jfr)
+DEF_URMA_ST1(urma_active_jfr, "active_jfr", c_active_jfr)
+DEF_URMA_ST1(urma_deactive_jfr, "deactive_jfr", c_deactive_jfr)
+DEF_URMA_ST1(urma_free_jfr, "free_jfr", c_free_jfr)
+DEF_URMA_ST1(urma_active_jetty, "active_jetty", c_active_jetty)
+DEF_URMA_ST1(urma_deactive_jetty, "deactive_jetty", c_deactive_jetty)
+DEF_URMA_ST1(urma_free_jetty, "free_jetty", c_free_jetty)
 
 int urma_delete_jfc_batch(void *arr, int num, void **bad) {
     static int (*real)(void *, int, void **);
@@ -244,39 +373,40 @@ int urma_delete_jetty_batch(void *arr, int num, void **bad) {
 void *urma_import_jfr(void *ctx, void *rjfr, void *token) {
     static void *(*real)(void *, void *, void *);
     if (!real) real = (void *(*)(void *, void *, void *))real_sym(RTLD_NEXT, "urma_import_jfr");
-    if (should_fail("import_jfr", &c_import_jfr)) return NULL;
-    return real ? real(ctx, rjfr, token) : NULL;
+    if (should_fail("import_jfr", &c_import_jfr)) return fail_null_errno();
+    return real ? real(ctx, rjfr, token) : fail_null_errno();
 }
 void *urma_import_jfr_ex(void *ctx, void *rjfr, void *token, void *cfg) {
     static void *(*real)(void *, void *, void *, void *);
     if (!real) real = (void *(*)(void *, void *, void *, void *))real_sym(RTLD_NEXT, "urma_import_jfr_ex");
-    if (should_fail("import_jfr_ex", &c_import_jfr_ex)) return NULL;
-    return real ? real(ctx, rjfr, token, cfg) : NULL;
+    if (should_fail("import_jfr_ex", &c_import_jfr_ex)) return fail_null_errno();
+    return real ? real(ctx, rjfr, token, cfg) : fail_null_errno();
 }
-DEF_INT1(urma_unimport_jfr, "unimport_jfr", c_unimport_jfr)
+DEF_URMA_ST1(urma_unimport_jfr, "unimport_jfr", c_unimport_jfr)
 void *urma_import_jetty_ex(void *ctx, void *rjetty, void *token, void *cfg) {
     static void *(*real)(void *, void *, void *, void *);
     if (!real) real = (void *(*)(void *, void *, void *, void *))real_sym(RTLD_NEXT, "urma_import_jetty_ex");
-    if (should_fail("import_jetty_ex", &c_import_jetty_ex)) return NULL;
-    return real ? real(ctx, rjetty, token, cfg) : NULL;
+    if (should_fail("import_jetty_ex", &c_import_jetty_ex)) return fail_null_errno();
+    return real ? real(ctx, rjetty, token, cfg) : fail_null_errno();
 }
-DEF_INT3(urma_bind_jetty_ex, "bind_jetty_ex", c_bind_jetty_ex)
-DEF_INT2(urma_advise_jetty, "advise_jetty", c_advise_jetty)
-DEF_INT2(urma_unadvise_jetty, "unadvise_jetty", c_unadvise_jetty)
-DEF_INT2(urma_advise_jfr, "advise_jfr", c_advise_jfr)
+DEF_URMA_ST3(urma_bind_jetty_ex, "bind_jetty_ex", c_bind_jetty_ex)
+DEF_URMA_ST2(urma_advise_jetty, "advise_jetty", c_advise_jetty)
+DEF_URMA_ST2(urma_unadvise_jetty, "unadvise_jetty", c_unadvise_jetty)
+DEF_URMA_ST2(urma_advise_jfr, "advise_jfr", c_advise_jfr)
 int urma_advise_jfr_async(void *jfs, void *tjfr, void *cb, void *arg) {
     static int (*real)(void *, void *, void *, void *);
     if (!real) real = (int (*)(void *, void *, void *, void *))real_sym(RTLD_NEXT, "urma_advise_jfr_async");
     if (should_fail("advise_jfr_async", &c_advise_jfr_async)) return EINVAL;
     return real ? real(jfs, tjfr, cb, arg) : EINVAL;
 }
-DEF_INT2(urma_unadvise_jfr, "unadvise_jfr", c_unadvise_jfr)
+DEF_URMA_ST2(urma_unadvise_jfr, "unadvise_jfr", c_unadvise_jfr)
 
 int urma_get_tpn(void *jetty) {
     static int (*real)(void *);
     if (!real) real = (int (*)(void *))real_sym(RTLD_NEXT, "urma_get_tpn");
-    if (should_fail("get_tpn", &c_get_tpn)) return -1;
-    return real ? real(jetty) : -1;
+    if (should_fail("get_tpn", &c_get_tpn)) { errno = EINVAL; return -1; }
+    if (!real) { errno = EINVAL; return -1; }
+    return real(jetty);
 }
 int urma_modify_tp(void *ctx, uint32_t tpn, void *cfg, void *attr, uint32_t mask) {
     static int (*real)(void *, uint32_t, void *, void *, uint32_t);
@@ -305,49 +435,43 @@ int urma_get_tp_attr(const void *ctx, uint64_t handle, uint8_t *cnt, uint32_t *b
 void *urma_get_net_addr_list(void *ctx, uint32_t *cnt) {
     static void *(*real)(void *, uint32_t *);
     if (!real) real = (void *(*)(void *, uint32_t *))real_sym(RTLD_NEXT, "urma_get_net_addr_list");
-    if (should_fail("get_net_addr_list", &c_get_net_addr)) return NULL;
-    return real ? real(ctx, cnt) : NULL;
+    if (should_fail("get_net_addr_list", &c_get_net_addr)) return fail_null_errno();
+    return real ? real(ctx, cnt) : fail_null_errno();
 }
 void *urma_alloc_token_id(void *ctx) {
     static void *(*real)(void *);
     if (!real) real = (void *(*)(void *))real_sym(RTLD_NEXT, "urma_alloc_token_id");
-    if (should_fail("alloc_token_id", &c_alloc_token)) return NULL;
-    return real ? real(ctx) : NULL;
+    if (should_fail("alloc_token_id", &c_alloc_token)) return fail_null_errno();
+    return real ? real(ctx) : fail_null_errno();
 }
 void *urma_alloc_token_id_ex(void *ctx, int flag) {
     static void *(*real)(void *, int);
     if (!real) real = (void *(*)(void *, int))real_sym(RTLD_NEXT, "urma_alloc_token_id_ex");
-    if (should_fail("alloc_token_id_ex", &c_alloc_token_ex)) return NULL;
-    return real ? real(ctx, flag) : NULL;
+    if (should_fail("alloc_token_id_ex", &c_alloc_token_ex)) return fail_null_errno();
+    return real ? real(ctx, flag) : fail_null_errno();
 }
-DEF_INT1(urma_free_token_id, "free_token_id", c_free_token)
+DEF_URMA_ST1(urma_free_token_id, "free_token_id", c_free_token)
 void *urma_create_jetty_grp(void *ctx, void *cfg) {
     static void *(*real)(void *, void *);
     if (!real) real = (void *(*)(void *, void *))real_sym(RTLD_NEXT, "urma_create_jetty_grp");
-    if (should_fail("create_jetty_grp", &c_create_jgrp)) return NULL;
-    return real ? real(ctx, cfg) : NULL;
+    if (should_fail("create_jetty_grp", &c_create_jgrp)) return fail_null_errno();
+    return real ? real(ctx, cfg) : fail_null_errno();
 }
-DEF_INT1(urma_delete_jetty_grp, "delete_jetty_grp", c_delete_jgrp)
+DEF_URMA_ST1(urma_delete_jetty_grp, "delete_jetty_grp", c_delete_jgrp)
 void *urma_create_notifier(void *ctx) {
     static void *(*real)(void *);
     if (!real) real = (void *(*)(void *))real_sym(RTLD_NEXT, "urma_create_notifier");
-    if (should_fail("create_notifier", &c_create_notifier)) return NULL;
-    return real ? real(ctx) : NULL;
+    if (should_fail("create_notifier", &c_create_notifier)) return fail_null_errno();
+    return real ? real(ctx) : fail_null_errno();
 }
-DEF_INT1(urma_delete_notifier, "delete_notifier", c_delete_notifier)
-int urma_cmd_exchange_tp_info(void *ctx, void *cfg, uint64_t local_handle, uint32_t tx_psn,
-                              uint64_t *peer_handle, uint32_t *rx_psn) {
-    static int (*real)(void *, void *, uint64_t, uint32_t, uint64_t *, uint32_t *);
-    if (!real) real = (int (*)(void *, void *, uint64_t, uint32_t, uint64_t *, uint32_t *))real_sym(RTLD_NEXT, "urma_cmd_exchange_tp_info");
-    if (should_fail("exchange_tp_info", &c_exchange_tp)) return -1;
-    return real ? real(ctx, cfg, local_handle, tx_psn, peer_handle, rx_psn) : -1;
-}
+DEF_URMA_ST1(urma_delete_notifier, "delete_notifier", c_delete_notifier)
 
 uint32_t umq_bind_info_get(uint64_t umqh, void *bind_info, uint32_t size) {
     static uint32_t (*real)(uint64_t, void *, uint32_t);
     if (!real) real = (uint32_t (*)(uint64_t, void *, uint32_t))real_sym(RTLD_NEXT, "umq_bind_info_get");
-    if (should_fail("umq_bind_info_get", &c_umq_bind_info)) return 0;
-    return real ? real(umqh, bind_info, size) : 0;
+    if (should_fail("umq_bind_info_get", &c_umq_bind_info)) { errno = EINVAL; return 0; }
+    if (!real) { errno = EINVAL; return 0; }
+    return real(umqh, bind_info, size);
 }
 DEF_INT2(umq_get_async_event, "umq_get_async_event", c_umq_get_async)
 int umq_cfg_get(uint64_t umqh, void *cfg) {
@@ -409,28 +533,27 @@ int uvs_get_path_set(const void *src, const void *dst, int tp_type, int iodie_le
 
 static atomic_long c_get_device_list, c_get_eid_list, c_get_dev_by_name, c_query_dev;
 static atomic_long c_umq_uninit, c_umq_tp_modify;
-static atomic_long c_cmd_modify_tp, c_cmd_get_tp_list, c_cmd_set_tp_attr, c_cmd_get_tp_attr;
 static atomic_long c_delete_module, c_init_module, c_finit_module;
 
 void *urma_get_device_list(int *num_devices) {
     static void *(*real)(int *);
     if (!real) real = (void *(*)(int *))real_sym(RTLD_NEXT, "urma_get_device_list");
-    if (should_fail("get_device_list", &c_get_device_list)) return NULL;
-    return real ? real(num_devices) : NULL;
+    if (should_fail("get_device_list", &c_get_device_list)) return fail_null_errno();
+    return real ? real(num_devices) : fail_null_errno();
 }
 void *urma_get_eid_list(void *dev, uint32_t *cnt) {
     static void *(*real)(void *, uint32_t *);
     if (!real) real = (void *(*)(void *, uint32_t *))real_sym(RTLD_NEXT, "urma_get_eid_list");
-    if (should_fail("get_eid_list", &c_get_eid_list)) return NULL;
-    return real ? real(dev, cnt) : NULL;
+    if (should_fail("get_eid_list", &c_get_eid_list)) return fail_null_errno();
+    return real ? real(dev, cnt) : fail_null_errno();
 }
 void *urma_get_device_by_name(char *dev_name) {
     static void *(*real)(char *);
     if (!real) real = (void *(*)(char *))real_sym(RTLD_NEXT, "urma_get_device_by_name");
-    if (should_fail("get_device_by_name", &c_get_dev_by_name)) return NULL;
-    return real ? real(dev_name) : NULL;
+    if (should_fail("get_device_by_name", &c_get_dev_by_name)) return fail_null_errno();
+    return real ? real(dev_name) : fail_null_errno();
 }
-DEF_INT2(urma_query_device, "query_device", c_query_dev)
+DEF_URMA_ST2(urma_query_device, "query_device", c_query_dev)
 
 void umq_uninit(void) {
     static void (*real)(void);
@@ -443,31 +566,6 @@ int umq_transport_pool_resource_modify(uint64_t umqh, uint32_t tp_handle_idx) {
     if (!real) real = (int (*)(uint64_t, uint32_t))real_sym(RTLD_NEXT, "umq_transport_pool_resource_modify");
     if (should_fail("umq_transport_pool_resource_modify", &c_umq_tp_modify)) return -1;
     return real ? real(umqh, tp_handle_idx) : -1;
-}
-
-int urma_cmd_modify_tp(void *ctx, uint32_t tpn, void *cfg, void *attr, uint32_t mask) {
-    static int (*real)(void *, uint32_t, void *, void *, uint32_t);
-    if (!real) real = (int (*)(void *, uint32_t, void *, void *, uint32_t))real_sym(RTLD_NEXT, "urma_cmd_modify_tp");
-    if (should_fail("urma_cmd_modify_tp", &c_cmd_modify_tp)) return fail_errno();
-    return real ? real(ctx, tpn, cfg, attr, mask) : fail_errno();
-}
-int urma_cmd_get_tp_list(void *ctx, void *cfg, void *tp_cnt, void *tp_list, void *udata) {
-    static int (*real)(void *, void *, void *, void *, void *);
-    if (!real) real = (int (*)(void *, void *, void *, void *, void *))real_sym(RTLD_NEXT, "urma_cmd_get_tp_list");
-    if (should_fail("urma_cmd_get_tp_list", &c_cmd_get_tp_list)) return fail_errno();
-    return real ? real(ctx, cfg, tp_cnt, tp_list, udata) : fail_errno();
-}
-int urma_cmd_set_tp_attr(const void *ctx, uint64_t handle, uint8_t cnt, uint32_t bitmap, const void *attr, void *udata) {
-    static int (*real)(const void *, uint64_t, uint8_t, uint32_t, const void *, void *);
-    if (!real) real = (int (*)(const void *, uint64_t, uint8_t, uint32_t, const void *, void *))real_sym(RTLD_NEXT, "urma_cmd_set_tp_attr");
-    if (should_fail("urma_cmd_set_tp_attr", &c_cmd_set_tp_attr)) return fail_errno();
-    return real ? real(ctx, handle, cnt, bitmap, attr, udata) : fail_errno();
-}
-int urma_cmd_get_tp_attr(const void *ctx, uint64_t handle, uint8_t *cnt, uint32_t *bitmap, void *attr, void *udata) {
-    static int (*real)(const void *, uint64_t, uint8_t *, uint32_t *, void *, void *);
-    if (!real) real = (int (*)(const void *, uint64_t, uint8_t *, uint32_t *, void *, void *))real_sym(RTLD_NEXT, "urma_cmd_get_tp_attr");
-    if (should_fail("urma_cmd_get_tp_attr", &c_cmd_get_tp_attr)) return fail_errno();
-    return real ? real(ctx, handle, cnt, bitmap, attr, udata) : fail_errno();
 }
 
 int delete_module(const char *name, int flags) {
@@ -507,14 +605,14 @@ static atomic_long c_ubs_iobuf_alloc, c_ubs_iobuf_dealloc;
 void *urma_create_jfce(void *ctx) {
     static void *(*real)(void *);
     if (!real) real = (void *(*)(void *))real_sym(RTLD_NEXT, "urma_create_jfce");
-    if (should_fail("create_jfce", &c_create_jfce)) return NULL;
-    return real ? real(ctx) : NULL;
+    if (should_fail("create_jfce", &c_create_jfce)) return fail_null_errno();
+    return real ? real(ctx) : fail_null_errno();
 }
-DEF_INT1(urma_delete_jfce, "delete_jfce", c_delete_jfce)
-DEF_INT3(urma_alloc_jfc, "alloc_jfc", c_alloc_jfc)
-DEF_INT3(urma_alloc_jfs, "alloc_jfs", c_alloc_jfs)
-DEF_INT3(urma_alloc_jfr, "alloc_jfr", c_alloc_jfr)
-DEF_INT3(urma_alloc_jetty, "alloc_jetty", c_alloc_jetty)
+DEF_URMA_ST1(urma_delete_jfce, "delete_jfce", c_delete_jfce)
+DEF_URMA_ST3(urma_alloc_jfc, "alloc_jfc", c_alloc_jfc)
+DEF_URMA_ST3(urma_alloc_jfs, "alloc_jfs", c_alloc_jfs)
+DEF_URMA_ST3(urma_alloc_jfr, "alloc_jfr", c_alloc_jfr)
+DEF_URMA_ST3(urma_alloc_jetty, "alloc_jetty", c_alloc_jetty)
 
 #define DEF_OPT(sym, tok, ctr) \
     int sym(void *obj, uint64_t opt, void *buf, uint32_t len) { \
@@ -523,44 +621,45 @@ DEF_INT3(urma_alloc_jetty, "alloc_jetty", c_alloc_jetty)
         if (should_fail(tok, &ctr)) return fail_errno(); \
         return real ? real(obj, opt, buf, len) : fail_errno(); \
     }
-DEF_OPT(urma_set_jfc_opt, "set_jfc_opt", c_set_jfc_opt)
-DEF_OPT(urma_get_jfc_opt, "get_jfc_opt", c_get_jfc_opt)
-DEF_OPT(urma_set_jfs_opt, "set_jfs_opt", c_set_jfs_opt)
-DEF_OPT(urma_get_jfs_opt, "get_jfs_opt", c_get_jfs_opt)
-DEF_OPT(urma_set_jfr_opt, "set_jfr_opt", c_set_jfr_opt)
-DEF_OPT(urma_get_jfr_opt, "get_jfr_opt", c_get_jfr_opt)
-DEF_OPT(urma_set_jetty_opt, "set_jetty_opt", c_set_jetty_opt)
-DEF_OPT(urma_get_jetty_opt, "get_jetty_opt", c_get_jetty_opt)
-DEF_INT3(urma_query_jfs, "query_jfs", c_query_jfs)
-DEF_INT3(urma_query_jfr, "query_jfr", c_query_jfr)
-DEF_INT3(urma_query_jetty, "query_jetty", c_query_jetty)
-DEF_INT3(urma_get_rjetty, "get_rjetty", c_get_rjetty)
-DEF_INT3(urma_get_seg_ctx, "get_seg_ctx", c_get_seg_ctx)
+DEF_URMA_OPT(urma_set_jfc_opt, "set_jfc_opt", c_set_jfc_opt)
+DEF_URMA_OPT(urma_get_jfc_opt, "get_jfc_opt", c_get_jfc_opt)
+DEF_URMA_OPT(urma_set_jfs_opt, "set_jfs_opt", c_set_jfs_opt)
+DEF_URMA_OPT(urma_get_jfs_opt, "get_jfs_opt", c_get_jfs_opt)
+DEF_URMA_OPT(urma_set_jfr_opt, "set_jfr_opt", c_set_jfr_opt)
+DEF_URMA_OPT(urma_get_jfr_opt, "get_jfr_opt", c_get_jfr_opt)
+DEF_URMA_OPT(urma_set_jetty_opt, "set_jetty_opt", c_set_jetty_opt)
+DEF_URMA_OPT(urma_get_jetty_opt, "get_jetty_opt", c_get_jetty_opt)
+DEF_URMA_ST3(urma_query_jfs, "query_jfs", c_query_jfs)
+DEF_URMA_ST3(urma_query_jfr, "query_jfr", c_query_jfr)
+DEF_URMA_ST3(urma_query_jetty, "query_jetty", c_query_jetty)
+DEF_URMA_ST3(urma_get_rjetty, "get_rjetty", c_get_rjetty)
+DEF_URMA_ST3(urma_get_seg_ctx, "get_seg_ctx", c_get_seg_ctx)
 int urma_set_context_opt(void *ctx, int opt_name, const void *val, size_t len) {
     static int (*real)(void *, int, const void *, size_t);
     if (!real) real = (int (*)(void *, int, const void *, size_t))real_sym(RTLD_NEXT, "urma_set_context_opt");
-    if (should_fail("set_context_opt", &c_set_ctx_opt)) return fail_errno();
-    return real ? real(ctx, opt_name, val, len) : fail_errno();
+    if (should_fail("set_context_opt", &c_set_ctx_opt)) return EINVAL;
+    return real ? real(ctx, opt_name, val, len) : EINVAL;
 }
 void *urma_import_jetty_async(void *notifier, const void *rjetty, const void *token, uint64_t user_ctx, int timeout) {
     static void *(*real)(void *, const void *, const void *, uint64_t, int);
     if (!real) real = (void *(*)(void *, const void *, const void *, uint64_t, int))real_sym(RTLD_NEXT, "urma_import_jetty_async");
-    if (should_fail("import_jetty_async", &c_import_jetty_async)) return NULL;
-    return real ? real(notifier, rjetty, token, user_ctx, timeout) : NULL;
+    if (should_fail("import_jetty_async", &c_import_jetty_async)) return fail_null_errno();
+    return real ? real(notifier, rjetty, token, user_ctx, timeout) : fail_null_errno();
 }
-DEF_INT1(urma_unimport_jetty_async, "unimport_jetty_async", c_unimport_jetty_async)
+DEF_URMA_ST1(urma_unimport_jetty_async, "unimport_jetty_async", c_unimport_jetty_async)
 int urma_bind_jetty_async(void *notifier, void *jetty, void *tjetty, uint64_t user_ctx, int timeout) {
     static int (*real)(void *, void *, void *, uint64_t, int);
     if (!real) real = (int (*)(void *, void *, void *, uint64_t, int))real_sym(RTLD_NEXT, "urma_bind_jetty_async");
-    if (should_fail("bind_jetty_async", &c_bind_jetty_async)) return fail_errno();
-    return real ? real(notifier, jetty, tjetty, user_ctx, timeout) : fail_errno();
+    if (should_fail("bind_jetty_async", &c_bind_jetty_async)) return EINVAL;
+    return real ? real(notifier, jetty, tjetty, user_ctx, timeout) : EINVAL;
 }
-DEF_INT1(urma_unbind_jetty_async, "unbind_jetty_async", c_unbind_jetty_async)
+DEF_URMA_ST1(urma_unbind_jetty_async, "unbind_jetty_async", c_unbind_jetty_async)
 int urma_wait_jfc(void *jfce, uint32_t jfc_cnt, int timeout, void *jfc[]) {
     static int (*real)(void *, uint32_t, int, void *[]);
     if (!real) real = (int (*)(void *, uint32_t, int, void *[]))real_sym(RTLD_NEXT, "urma_wait_jfc");
-    if (should_fail("wait_jfc", &c_wait_jfc)) return -1;
-    return real ? real(jfce, jfc_cnt, timeout, jfc) : -1;
+    if (should_fail("wait_jfc", &c_wait_jfc)) { errno = EINVAL; return -1; }
+    if (!real) { errno = EINVAL; return -1; }
+    return real(jfce, jfc_cnt, timeout, jfc);
 }
 void urma_ack_jfc(void *jfc[], uint32_t nevents[], uint32_t jfc_cnt) {
     static void (*real)(void *[], uint32_t[], uint32_t);
@@ -568,7 +667,7 @@ void urma_ack_jfc(void *jfc[], uint32_t nevents[], uint32_t jfc_cnt) {
     if (should_fail("ack_jfc", &c_ack_jfc)) return;
     if (real) real(jfc, nevents, jfc_cnt);
 }
-DEF_INT2(urma_get_async_event, "get_async_event", c_get_async_ev)
+DEF_URMA_ST2(urma_get_async_event, "get_async_event", c_get_async_ev)
 void urma_ack_async_event(void *event) {
     static void (*real)(void *);
     if (!real) real = (void (*)(void *))real_sym(RTLD_NEXT, "urma_ack_async_event");
@@ -578,24 +677,26 @@ void urma_ack_async_event(void *event) {
 int urma_wait_notify(void *notifier, uint32_t cnt, void *notify, int timeout) {
     static int (*real)(void *, uint32_t, void *, int);
     if (!real) real = (int (*)(void *, uint32_t, void *, int))real_sym(RTLD_NEXT, "urma_wait_notify");
-    if (should_fail("wait_notify", &c_wait_notify)) return -1;
-    return real ? real(notifier, cnt, notify, timeout) : -1;
+    if (should_fail("wait_notify", &c_wait_notify)) { errno = EINVAL; return -1; }
+    if (!real) { errno = EINVAL; return -1; }
+    return real(notifier, cnt, notify, timeout);
 }
 int urma_ack_notify(void *ctx, uint32_t cnt, void *notify) {
     static int (*real)(void *, uint32_t, void *);
     if (!real) real = (int (*)(void *, uint32_t, void *))real_sym(RTLD_NEXT, "urma_ack_notify");
-    if (should_fail("ack_notify", &c_ack_notify)) return fail_errno();
-    return real ? real(ctx, cnt, notify) : fail_errno();
+    if (should_fail("ack_notify", &c_ack_notify)) return EINVAL;
+    return real ? real(ctx, cnt, notify) : EINVAL;
 }
-DEF_INT3(urma_post_jfr_wr, "post_jfr_wr", c_post_jfr_wr)
+DEF_URMA_ST3(urma_post_jfr_wr, "post_jfr_wr", c_post_jfr_wr)
 int urma_flush_jfs(void *jfs, int cr_cnt, void *cr) {
     static int (*real)(void *, int, void *);
     if (!real) real = (int (*)(void *, int, void *))real_sym(RTLD_NEXT, "urma_flush_jfs");
-    if (should_fail("flush_jfs", &c_flush_jfs)) return -1;
-    return real ? real(jfs, cr_cnt, cr) : -1;
+    if (should_fail("flush_jfs", &c_flush_jfs)) { errno = EINVAL; return -1; }
+    if (!real) { errno = EINVAL; return -1; }
+    return real(jfs, cr_cnt, cr);
 }
-DEF_INT3(urma_get_eid_by_ip, "get_eid_by_ip", c_get_eid_by_ip)
-DEF_INT3(urma_get_ip_by_eid, "get_ip_by_eid", c_get_ip_by_eid)
+DEF_URMA_ST3(urma_get_eid_by_ip, "get_eid_by_ip", c_get_eid_by_ip)
+DEF_URMA_ST3(urma_get_ip_by_eid, "get_ip_by_eid", c_get_ip_by_eid)
 
 void umq_notify(uint64_t umqh) {
     static void (*real)(uint64_t);
@@ -710,8 +811,8 @@ int ubsocket_set_log_level(int level) {
 void *ubsocket_iobuf_allocate(size_t size, uint32_t flags) {
     static void *(*real)(size_t, uint32_t);
     if (!real) real = (void *(*)(size_t, uint32_t))real_sym(RTLD_NEXT, "ubsocket_iobuf_allocate");
-    if (should_fail("ubsocket_iobuf_allocate", &c_ubs_iobuf_alloc)) return NULL;
-    return real ? real(size, flags) : NULL;
+    if (should_fail("ubsocket_iobuf_allocate", &c_ubs_iobuf_alloc)) return fail_null_errno();
+    return real ? real(size, flags) : fail_null_errno();
 }
 void ubsocket_iobuf_deallocate(void *addr) {
     static void (*real)(void *);
@@ -729,11 +830,7 @@ static atomic_long c_urpc_mem_reg, c_urpc_mem_unreg, c_urpc_mem_ena, c_urpc_mem_
 static atomic_long c_urpc_log_set, c_urpc_log_get, c_urpc_async_get, c_urpc_async_fd, c_urpc_ctrl_cb;
 static atomic_long c_urpc_perf_reg, c_urpc_perf_unreg;
 static atomic_long c_dl_lib_init, c_dl_lib_deinit, c_dl_srv_lib_init, c_dl_srv_lib_deinit;
-static atomic_long c_dl_c_init, c_dl_c_reinit, c_dl_c_deinit, c_dl_c_hb, c_dl_c_reinit_done;
-static atomic_long c_dl_get_lock, c_dl_release_lock, c_dl_update_all, c_dl_trylock, c_dl_lock, c_dl_unlock;
-static atomic_long c_dl_lock_ext, c_dl_b_get, c_dl_b_rel, c_dl_b_try, c_dl_b_unlock, c_dl_b_ext;
-static atomic_long c_dl_req_async, c_dl_res_check, c_dl_dbg_get, c_dl_dbg_clr, c_dl_srv_start, c_dl_srv_stop;
-static atomic_long c_dl_srv_dbg_get, c_dl_srv_dbg_clr;
+static atomic_long c_dl_dbg_get, c_dl_dbg_clr, c_dl_srv_dbg_get, c_dl_srv_dbg_clr;
 
 int urpc_init(void *cfg) {
     static int (*real)(void *);
@@ -757,8 +854,9 @@ int urpc_allocator_unregister(void) {
 uint32_t urpc_channel_create(void) {
     static uint32_t (*real)(void);
     if (!real) real = (uint32_t (*)(void))real_sym(RTLD_NEXT, "urpc_channel_create");
-    if (should_fail("urpc_channel_create", &c_urpc_ch_create)) return 0xFFFFFFFFu;
-    return real ? real() : 0xFFFFFFFFu;
+    if (should_fail("urpc_channel_create", &c_urpc_ch_create)) { errno = EINVAL; return UINT32_MAX; }
+    if (!real) { errno = EINVAL; return UINT32_MAX; }
+    return real();
 }
 int urpc_channel_destroy(uint32_t chid) {
     static int (*real)(uint32_t);
@@ -800,8 +898,9 @@ DEF_INT1(urpc_server_start, "urpc_server_start", c_urpc_srv_start)
 uint64_t urpc_queue_create(int trans_mode, void *cfg) {
     static uint64_t (*real)(int, void *);
     if (!real) real = (uint64_t (*)(int, void *))real_sym(RTLD_NEXT, "urpc_queue_create");
-    if (should_fail("urpc_queue_create", &c_urpc_q_create)) return 0;
-    return real ? real(trans_mode, cfg) : 0;
+    if (should_fail("urpc_queue_create", &c_urpc_q_create)) { errno = EINVAL; return 0; }
+    if (!real) { errno = EINVAL; return 0; }
+    return real(trans_mode, cfg);
 }
 int urpc_queue_destroy(uint64_t qh) {
     static int (*real)(uint64_t);
@@ -831,8 +930,9 @@ int urpc_func_unregister(uint64_t func_id) {
 uint64_t urpc_func_call(uint32_t chid, void *wr, void *opt) {
     static uint64_t (*real)(uint32_t, void *, void *);
     if (!real) real = (uint64_t (*)(uint32_t, void *, void *))real_sym(RTLD_NEXT, "urpc_func_call");
-    if (should_fail("urpc_func_call", &c_urpc_f_call)) return 0;
-    return real ? real(chid, wr, opt) : 0;
+    if (should_fail("urpc_func_call", &c_urpc_f_call)) { errno = EINVAL; return UINT64_MAX; }
+    if (!real) { errno = EINVAL; return UINT64_MAX; }
+    return real(chid, wr, opt);
 }
 int urpc_func_poll(uint32_t chid, void *opt, void *msg, uint32_t num) {
     static int (*real)(uint32_t, void *, void *, uint32_t);
@@ -843,14 +943,16 @@ int urpc_func_poll(uint32_t chid, void *opt, void *msg, uint32_t num) {
 uint64_t urpc_func_id_get(uint32_t chid, const char *name) {
     static uint64_t (*real)(uint32_t, const char *);
     if (!real) real = (uint64_t (*)(uint32_t, const char *))real_sym(RTLD_NEXT, "urpc_func_id_get");
-    if (should_fail("urpc_func_id_get", &c_urpc_f_id_get)) return 0;
-    return real ? real(chid, name) : 0;
+    if (should_fail("urpc_func_id_get", &c_urpc_f_id_get)) { errno = EINVAL; return UINT64_MAX; }
+    if (!real) { errno = EINVAL; return UINT64_MAX; }
+    return real(chid, name);
 }
 uint64_t urpc_mem_seg_register(uint64_t va, uint64_t len) {
     static uint64_t (*real)(uint64_t, uint64_t);
     if (!real) real = (uint64_t (*)(uint64_t, uint64_t))real_sym(RTLD_NEXT, "urpc_mem_seg_register");
-    if (should_fail("urpc_mem_seg_register", &c_urpc_mem_reg)) return 0;
-    return real ? real(va, len) : 0;
+    if (should_fail("urpc_mem_seg_register", &c_urpc_mem_reg)) { errno = EINVAL; return 0; }
+    if (!real) { errno = EINVAL; return 0; }
+    return real(va, len);
 }
 int urpc_mem_seg_unregister(uint64_t mem_h) {
     static int (*real)(uint64_t);
@@ -893,71 +995,55 @@ int urpc_perf_recorder_unregister(void) {
     return real ? real() : -1;
 }
 
-/* ---- DLock (extern "C" symbols: plain names) ---- */
-DEF_INT1(dclient_lib_init, "dclient_lib_init", c_dl_lib_init)
+/* ---- DLock (only library-unique symbols; generic lock/client/server names are NOT hooked) ---- */
+int dclient_lib_init(const void *p_client_cfg) {
+    static int (*real)(const void *);
+    if (!real) real = (int (*)(const void *))real_sym(RTLD_NEXT, "dclient_lib_init");
+    if (should_fail("dclient_lib_init", &c_dl_lib_init)) return fail_errno();
+    return real ? real(p_client_cfg) : fail_errno();
+}
 void dclient_lib_deinit(void) {
     static void (*real)(void);
     if (!real) real = (void (*)(void))real_sym(RTLD_NEXT, "dclient_lib_deinit");
     if (should_fail("dclient_lib_deinit", &c_dl_lib_deinit)) return;
     if (real) real();
 }
-DEF_INT1(dserver_lib_init, "dserver_lib_init", c_dl_srv_lib_init)
+int dserver_lib_init(unsigned int max_server_num) {
+    static int (*real)(unsigned int);
+    if (!real) real = (int (*)(unsigned int))real_sym(RTLD_NEXT, "dserver_lib_init");
+    if (should_fail("dserver_lib_init", &c_dl_srv_lib_init)) return fail_errno();
+    return real ? real(max_server_num) : fail_errno();
+}
 void dserver_lib_deinit(void) {
     static void (*real)(void);
     if (!real) real = (void (*)(void))real_sym(RTLD_NEXT, "dserver_lib_deinit");
     if (should_fail("dserver_lib_deinit", &c_dl_srv_lib_deinit)) return;
     if (real) real();
 }
-DEF_INT2(client_init, "client_init", c_dl_c_init)
-DEF_INT2(client_reinit, "client_reinit", c_dl_c_reinit)
-DEF_INT1(client_deinit, "client_deinit", c_dl_c_deinit)
-DEF_INT2(client_heartbeat, "client_heartbeat", c_dl_c_hb)
-DEF_INT1(client_reinit_done, "client_reinit_done", c_dl_c_reinit_done)
-DEF_INT3(get_lock, "get_lock", c_dl_get_lock)
-DEF_INT2(release_lock, "release_lock", c_dl_release_lock)
-DEF_INT1(update_all_locks, "update_all_locks", c_dl_update_all)
-DEF_INT3(trylock, "trylock", c_dl_trylock)
-DEF_INT3(lock, "lock", c_dl_lock)
-DEF_INT3(unlock, "unlock", c_dl_unlock)
-DEF_INT3(lock_extend, "lock_extend", c_dl_lock_ext)
-int batch_get_lock(int cid, unsigned int num, const void *descs, int *ids) {
-    static int (*real)(int, unsigned int, const void *, int *);
-    if (!real) real = (int (*)(int, unsigned int, const void *, int *))real_sym(RTLD_NEXT, "batch_get_lock");
-    if (should_fail("batch_get_lock", &c_dl_b_get)) return -1;
-    return real ? real(cid, num, descs, ids) : -1;
+int get_client_debug_stats(int client_id, void *stats) {
+    static int (*real)(int, void *);
+    if (!real) real = (int (*)(int, void *))real_sym(RTLD_NEXT, "get_client_debug_stats");
+    if (should_fail("get_client_debug_stats", &c_dl_dbg_get)) return fail_errno();
+    return real ? real(client_id, stats) : fail_errno();
 }
-int batch_release_lock(int cid, unsigned int num, int *ids) {
-    static int (*real)(int, unsigned int, int *);
-    if (!real) real = (int (*)(int, unsigned int, int *))real_sym(RTLD_NEXT, "batch_release_lock");
-    if (should_fail("batch_release_lock", &c_dl_b_rel)) return -1;
-    return real ? real(cid, num, ids) : -1;
+int clear_client_debug_stats(int client_id) {
+    static int (*real)(int);
+    if (!real) real = (int (*)(int))real_sym(RTLD_NEXT, "clear_client_debug_stats");
+    if (should_fail("clear_client_debug_stats", &c_dl_dbg_clr)) return fail_errno();
+    return real ? real(client_id) : fail_errno();
 }
-int batch_trylock(int cid, unsigned int num, const void *reqs, void *results) {
-    static int (*real)(int, unsigned int, const void *, void *);
-    if (!real) real = (int (*)(int, unsigned int, const void *, void *))real_sym(RTLD_NEXT, "batch_trylock");
-    if (should_fail("batch_trylock", &c_dl_b_try)) return -1;
-    return real ? real(cid, num, reqs, results) : -1;
+int get_server_debug_stats(int server_id, void *stats) {
+    static int (*real)(int, void *);
+    if (!real) real = (int (*)(int, void *))real_sym(RTLD_NEXT, "get_server_debug_stats");
+    if (should_fail("get_server_debug_stats", &c_dl_srv_dbg_get)) return fail_errno();
+    return real ? real(server_id, stats) : fail_errno();
 }
-int batch_unlock(int cid, unsigned int num, const int *ids, void *results) {
-    static int (*real)(int, unsigned int, const int *, void *);
-    if (!real) real = (int (*)(int, unsigned int, const int *, void *))real_sym(RTLD_NEXT, "batch_unlock");
-    if (should_fail("batch_unlock", &c_dl_b_unlock)) return -1;
-    return real ? real(cid, num, ids, results) : -1;
+int clear_server_debug_stats(int server_id) {
+    static int (*real)(int);
+    if (!real) real = (int (*)(int))real_sym(RTLD_NEXT, "clear_server_debug_stats");
+    if (should_fail("clear_server_debug_stats", &c_dl_srv_dbg_clr)) return fail_errno();
+    return real ? real(server_id) : fail_errno();
 }
-int batch_lock_extend(int cid, unsigned int num, const void *reqs, void *results) {
-    static int (*real)(int, unsigned int, const void *, void *);
-    if (!real) real = (int (*)(int, unsigned int, const void *, void *))real_sym(RTLD_NEXT, "batch_lock_extend");
-    if (should_fail("batch_lock_extend", &c_dl_b_ext)) return -1;
-    return real ? real(cid, num, reqs, results) : -1;
-}
-DEF_INT2(lock_request_async, "lock_request_async", c_dl_req_async)
-DEF_INT2(lock_result_check, "lock_result_check", c_dl_res_check)
-DEF_INT2(get_client_debug_stats, "get_client_debug_stats", c_dl_dbg_get)
-DEF_INT1(clear_client_debug_stats, "clear_client_debug_stats", c_dl_dbg_clr)
-DEF_INT2(server_start, "server_start", c_dl_srv_start)
-DEF_INT1(server_stop, "server_stop", c_dl_srv_stop)
-DEF_INT2(get_server_debug_stats, "get_server_debug_stats", c_dl_srv_dbg_get)
-DEF_INT1(clear_server_debug_stats, "clear_server_debug_stats", c_dl_srv_dbg_clr)
 
 static atomic_long c_urma_init, c_urma_uninit, c_create_context, c_delete_context;
 static atomic_long c_modify_jetty, c_register_seg, c_unregister_seg, c_import_seg, c_unimport_seg;
@@ -988,8 +1074,8 @@ int urma_uninit(void) {
 void *urma_create_context(void *dev, uint32_t eid_index) {
     static void *(*real)(void *, uint32_t);
     if (!real) real = (void *(*)(void *, uint32_t))real_sym(RTLD_NEXT, "urma_create_context");
-    if (should_fail("create_context", &c_create_context)) return NULL;
-    return real ? real(dev, eid_index) : NULL;
+    if (should_fail("create_context", &c_create_context)) return fail_null_errno();
+    return real ? real(dev, eid_index) : fail_null_errno();
 }
 
 int urma_delete_context(void *ctx) {
@@ -1009,8 +1095,8 @@ int urma_modify_jetty(void *jetty, void *attr) {
 void *urma_register_seg(void *ctx, void *seg_cfg) {
     static void *(*real)(void *, void *);
     if (!real) real = (void *(*)(void *, void *))real_sym(RTLD_NEXT, "urma_register_seg");
-    if (should_fail("register_seg", &c_register_seg)) return NULL;
-    return real ? real(ctx, seg_cfg) : NULL;
+    if (should_fail("register_seg", &c_register_seg)) return fail_null_errno();
+    return real ? real(ctx, seg_cfg) : fail_null_errno();
 }
 
 int urma_unregister_seg(void *target_seg) {
@@ -1023,8 +1109,8 @@ int urma_unregister_seg(void *target_seg) {
 void *urma_import_seg(void *ctx, void *seg, void *token_value, uint64_t addr, int flag) {
     static void *(*real)(void *, void *, void *, uint64_t, int);
     if (!real) real = (void *(*)(void *, void *, void *, uint64_t, int))real_sym(RTLD_NEXT, "urma_import_seg");
-    if (should_fail("import_seg", &c_import_seg)) return NULL;
-    return real ? real(ctx, seg, token_value, addr, flag) : NULL;
+    if (should_fail("import_seg", &c_import_seg)) return fail_null_errno();
+    return real ? real(ctx, seg, token_value, addr, flag) : fail_null_errno();
 }
 
 int urma_unimport_seg(void *tseg) {
@@ -1058,8 +1144,9 @@ int urma_post_jfs_wr(void *jfs, void *wr, void **bad_wr) {
 int urma_poll_jfc(void *jfc, int cr_cnt, void *cr) {
     static int (*real)(void *, int, void *);
     if (!real) real = (int (*)(void *, int, void *))real_sym(RTLD_NEXT, "urma_poll_jfc");
-    if (should_fail("poll_jfc", &c_poll_jfc)) return -1;
-    return real ? real(jfc, cr_cnt, cr) : -1;
+    if (should_fail("poll_jfc", &c_poll_jfc)) { errno = EINVAL; return -1; }
+    if (!real) { errno = EINVAL; return -1; }
+    return real(jfc, cr_cnt, cr);
 }
 
 int urma_rearm_jfc(void *jfc, int solicited_only) {
@@ -1072,8 +1159,9 @@ int urma_rearm_jfc(void *jfc, int solicited_only) {
 int urma_flush_jetty(void *jetty, int cr_cnt, void *cr) {
     static int (*real)(void *, int, void *);
     if (!real) real = (int (*)(void *, int, void *))real_sym(RTLD_NEXT, "urma_flush_jetty");
-    if (should_fail("flush_jetty", &c_flush_jetty)) return -1;
-    return real ? real(jetty, cr_cnt, cr) : -1;
+    if (should_fail("flush_jetty", &c_flush_jetty)) { errno = EINVAL; return -1; }
+    if (!real) { errno = EINVAL; return -1; }
+    return real(jetty, cr_cnt, cr);
 }
 
 /* ---- UMQ APIs ---- */
@@ -1087,8 +1175,9 @@ int umq_init(void *cfg) {
 uint64_t umq_create(void *option) {
     static uint64_t (*real)(void *);
     if (!real) real = (uint64_t (*)(void *))real_sym(RTLD_NEXT, "umq_create");
-    if (should_fail("umq_create", &c_umq_create)) return 0;
-    return real ? real(option) : 0;
+    if (should_fail("umq_create", &c_umq_create)) { errno = EINVAL; return 0; }
+    if (!real) { errno = EINVAL; return 0; }
+    return real(option);
 }
 
 int umq_destroy(uint64_t umqh) {
@@ -1157,8 +1246,9 @@ int umq_state_set(uint64_t umqh, int state) {
 uint32_t umq_transport_pool_resource_create(uint64_t umqh, void *option) {
     static uint32_t (*real)(uint64_t, void *);
     if (!real) real = (uint32_t (*)(uint64_t, void *))real_sym(RTLD_NEXT, "umq_transport_pool_resource_create");
-    if (should_fail("umq_transport_pool_resource_create", &c_umq_tp_create)) return 0;
-    return real ? real(umqh, option) : 0;
+    if (should_fail("umq_transport_pool_resource_create", &c_umq_tp_create)) { errno = EINVAL; return UINT32_MAX; }
+    if (!real) { errno = EINVAL; return UINT32_MAX; }
+    return real(umqh, option);
 }
 
 int umq_transport_pool_resource_destroy(uint64_t umqh, uint32_t handle_idx) {
@@ -1215,8 +1305,9 @@ int ummu_ungrant_by_token(uint32_t tid, void *data, size_t size, uint32_t token_
 uint64_t obmm_export(const void *length, unsigned long flags, void *desc) {
     static uint64_t (*real)(const void *, unsigned long, void *);
     if (!real) real = (uint64_t (*)(const void *, unsigned long, void *))real_sym(RTLD_NEXT, "obmm_export");
-    if (should_fail("obmm_export", &c_obmm_export)) return 0;
-    return real ? real(length, flags, desc) : 0;
+    if (should_fail("obmm_export", &c_obmm_export)) { errno = EINVAL; return 0; }
+    if (!real) { errno = EINVAL; return 0; }
+    return real(length, flags, desc);
 }
 
 int obmm_unexport(uint64_t id, unsigned long flags) {
@@ -1229,15 +1320,17 @@ int obmm_unexport(uint64_t id, unsigned long flags) {
 uint64_t obmm_export_useraddr(int pid, void *va, size_t length, unsigned long flags, void *desc) {
     static uint64_t (*real)(int, void *, size_t, unsigned long, void *);
     if (!real) real = (uint64_t (*)(int, void *, size_t, unsigned long, void *))real_sym(RTLD_NEXT, "obmm_export_useraddr");
-    if (should_fail("obmm_export_useraddr", &c_obmm_export_uaddr)) return 0;
-    return real ? real(pid, va, length, flags, desc) : 0;
+    if (should_fail("obmm_export_useraddr", &c_obmm_export_uaddr)) { errno = EINVAL; return 0; }
+    if (!real) { errno = EINVAL; return 0; }
+    return real(pid, va, length, flags, desc);
 }
 
 uint64_t obmm_import(const void *desc, unsigned long flags, int base_dist, void *numa) {
     static uint64_t (*real)(const void *, unsigned long, int, void *);
     if (!real) real = (uint64_t (*)(const void *, unsigned long, int, void *))real_sym(RTLD_NEXT, "obmm_import");
-    if (should_fail("obmm_import", &c_obmm_import)) return 0;
-    return real ? real(desc, flags, base_dist, numa) : 0;
+    if (should_fail("obmm_import", &c_obmm_import)) { errno = EINVAL; return 0; }
+    if (!real) { errno = EINVAL; return 0; }
+    return real(desc, flags, base_dist, numa);
 }
 
 int obmm_unimport(uint64_t id, unsigned long flags) {
@@ -1405,7 +1498,6 @@ static void *find_hook(const char *name) {
     if (strcmp(name, "urma_delete_jetty_grp") == 0) return (void *)urma_delete_jetty_grp;
     if (strcmp(name, "urma_create_notifier") == 0) return (void *)urma_create_notifier;
     if (strcmp(name, "urma_delete_notifier") == 0) return (void *)urma_delete_notifier;
-    if (strcmp(name, "urma_cmd_exchange_tp_info") == 0) return (void *)urma_cmd_exchange_tp_info;
     if (strcmp(name, "umq_bind_info_get") == 0) return (void *)umq_bind_info_get;
     if (strcmp(name, "umq_get_async_event") == 0) return (void *)umq_get_async_event;
     if (strcmp(name, "umq_cfg_get") == 0) return (void *)umq_cfg_get;
@@ -1429,10 +1521,6 @@ static void *find_hook(const char *name) {
     if (strcmp(name, "urma_query_device") == 0) return (void *)urma_query_device;
     if (strcmp(name, "umq_uninit") == 0) return (void *)umq_uninit;
     if (strcmp(name, "umq_transport_pool_resource_modify") == 0) return (void *)umq_transport_pool_resource_modify;
-    if (strcmp(name, "urma_cmd_modify_tp") == 0) return (void *)urma_cmd_modify_tp;
-    if (strcmp(name, "urma_cmd_get_tp_list") == 0) return (void *)urma_cmd_get_tp_list;
-    if (strcmp(name, "urma_cmd_set_tp_attr") == 0) return (void *)urma_cmd_set_tp_attr;
-    if (strcmp(name, "urma_cmd_get_tp_attr") == 0) return (void *)urma_cmd_get_tp_attr;
     if (strcmp(name, "delete_module") == 0) return (void *)delete_module;
     if (strcmp(name, "init_module") == 0) return (void *)init_module;
     if (strcmp(name, "finit_module") == 0) return (void *)finit_module;
@@ -1527,36 +1615,19 @@ static void *find_hook(const char *name) {
     if (strcmp(name, "dclient_lib_deinit") == 0) return (void *)dclient_lib_deinit;
     if (strcmp(name, "dserver_lib_init") == 0) return (void *)dserver_lib_init;
     if (strcmp(name, "dserver_lib_deinit") == 0) return (void *)dserver_lib_deinit;
-    if (strcmp(name, "client_init") == 0) return (void *)client_init;
-    if (strcmp(name, "client_reinit") == 0) return (void *)client_reinit;
-    if (strcmp(name, "client_deinit") == 0) return (void *)client_deinit;
-    if (strcmp(name, "client_heartbeat") == 0) return (void *)client_heartbeat;
-    if (strcmp(name, "client_reinit_done") == 0) return (void *)client_reinit_done;
-    if (strcmp(name, "get_lock") == 0) return (void *)get_lock;
-    if (strcmp(name, "release_lock") == 0) return (void *)release_lock;
-    if (strcmp(name, "update_all_locks") == 0) return (void *)update_all_locks;
-    if (strcmp(name, "trylock") == 0) return (void *)trylock;
-    if (strcmp(name, "lock") == 0) return (void *)lock;
-    if (strcmp(name, "unlock") == 0) return (void *)unlock;
-    if (strcmp(name, "lock_extend") == 0) return (void *)lock_extend;
-    if (strcmp(name, "batch_get_lock") == 0) return (void *)batch_get_lock;
-    if (strcmp(name, "batch_release_lock") == 0) return (void *)batch_release_lock;
-    if (strcmp(name, "batch_trylock") == 0) return (void *)batch_trylock;
-    if (strcmp(name, "batch_unlock") == 0) return (void *)batch_unlock;
-    if (strcmp(name, "batch_lock_extend") == 0) return (void *)batch_lock_extend;
-    if (strcmp(name, "lock_request_async") == 0) return (void *)lock_request_async;
-    if (strcmp(name, "lock_result_check") == 0) return (void *)lock_result_check;
     if (strcmp(name, "get_client_debug_stats") == 0) return (void *)get_client_debug_stats;
     if (strcmp(name, "clear_client_debug_stats") == 0) return (void *)clear_client_debug_stats;
-    if (strcmp(name, "server_start") == 0) return (void *)server_start;
-    if (strcmp(name, "server_stop") == 0) return (void *)server_stop;
     if (strcmp(name, "get_server_debug_stats") == 0) return (void *)get_server_debug_stats;
     if (strcmp(name, "clear_server_debug_stats") == 0) return (void *)clear_server_debug_stats;
     return NULL;
 }
 
 void *dlsym(void *handle, const char *name) {
-    void *hook = find_hook(name);
+    if (g_in_dlsym) return real_sym_raw(handle, name);
+    g_in_dlsym = 1;
+    void *hook = NULL;
+    if (handle_is_target(handle)) hook = find_hook(name);
+    g_in_dlsym = 0;
     if (hook) return hook;
-    return real_sym(handle, name);
+    return real_sym_raw(handle, name);
 }

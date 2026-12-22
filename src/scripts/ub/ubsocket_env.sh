@@ -12,6 +12,7 @@ envs=${DCAT_PARAM_ENVS:-}
 cmd=${DCAT_PARAM_CMD:-}
 key=$(printf '%s' "$envs" | sed 's/[^A-Za-z0-9_.-]/_/g')
 SIDECAR="/tmp/dcat-rUB_ubsocket_env-${key}.pid"
+ENVFILE="/tmp/dcat-rUB_ubsocket_env-${key}.envs"
 LOG="/tmp/dcat-rUB_ubsocket_env-${key}.log"
 
 validate_envs() {
@@ -41,7 +42,8 @@ case "${DCAT_OP:-inject}" in
             echo "ubsocket env injection already active for '$envs' (clean first)" >&2
             exit 1
         fi
-        rm -f "$SIDECAR"
+        rm -f "$SIDECAR" "$ENVFILE"
+        printf '%s\n' "$envs" > "$ENVFILE"
         env_vars=$(printf '%s' "$envs" | tr ',' ' ')
         # shellcheck disable=SC2086
         env $env_vars setsid sh -c "$cmd" > "$LOG" 2>&1 &
@@ -51,7 +53,7 @@ case "${DCAT_OP:-inject}" in
         if ! kill -0 "$pid" 2>/dev/null; then
             echo "launched command exited immediately (envs=$envs); log:" >&2
             tail -5 "$LOG" >&2 2>/dev/null
-            rm -f "$SIDECAR"
+            rm -f "$SIDECAR" "$ENVFILE"
             exit 1
         fi
         echo "started cmd with UBSocket env overrides (pid=$pid): $envs"
@@ -74,6 +76,7 @@ case "${DCAT_OP:-inject}" in
             rm -f "$f"; cleaned=1
         done
         [ "$cleaned" = 1 ] || echo "no active ubsocket env injection"
+        rm -f /tmp/dcat-rUB_ubsocket_env-*.envs
         exit 0
         ;;
     query)
@@ -86,8 +89,13 @@ case "${DCAT_OP:-inject}" in
             [ -f "$f" ] || continue
             pid=$(cat "$f" 2>/dev/null)
             k=${f##*/dcat-rUB_ubsocket_env-}; k=${k%.pid}
+            ef="/tmp/dcat-rUB_ubsocket_env-${k}.envs"
             if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-                echo "FAULT CONFIRMED: ubsocket env process active (key=$k pid=$pid)"; found=1
+                if [ -s "$ef" ] && ub_envs_applied "$pid" "$(cat "$ef")"; then
+                    echo "FAULT CONFIRMED: ubsocket env applied (key=$k pid=$pid)"; found=1
+                else
+                    echo "FAULT NOT VERIFIED: ubsocket env process alive (pid=$pid) but expected env vars not found"
+                fi
             fi
         done
         [ "$found" = 1 ] && exit 0 || { echo "FAULT NOT ACTIVE"; exit 1; }

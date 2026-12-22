@@ -1,7 +1,7 @@
 # DemonCAT 用户手册
 
 > DemonCAT（`dcat`）—— Linux 计算故障注入工具。
-> 覆盖 CPU / 存储 / 网络 / 进程 / 内存 / 文件系统 / Docker / NPU / 系统 / UB 十大模块，共 145 条故障。
+> 覆盖 CPU / 存储 / 网络 / 进程 / 内存 / 文件系统 / Docker / NPU / 系统 / UB 十大模块，共 143 条故障。
 > 完整规格见 [SPEC.md](SPEC.md)，架构见 [docs/DESIGN.md](docs/DESIGN.md)，故障速查见 [docs/DemonCAT_Error_List.md](docs/DemonCAT_Error_List.md)。
 >
 > **命令约定**：本手册所有示例均以 `dcat` 形式书写。编译后执行一次 `sudo make install` 即可在 `/usr/local/bin` 创建全局入口（符号链接指向 `build/dcat`，后续更新只需 `git pull`，无需重新安装）；若未执行此步，请将 `dcat` 替换为 `./build/dcat`。
@@ -20,9 +20,9 @@
 | 文件系统 | 2 | 文件锁 / iowait 飙高 |
 | Docker | 2 | 容器 kill / 容器内存过载 |
 | NPU | 20 | RoCE 链路 / IP / 网关 / ARP / 路由 / 策略路由 / ip route / 带宽 / MTU / DSCP / RoCE 端口 / PCIe 降速 / AICore 负载 / AICpu 负载 / AIVector 负载 / HBM 负载 / 芯片复位 / 驱动解绑 / PCIe 拔卡 / Netdetect |
-| UB | 87 | PCIe 降速 / PCIe 拔卡 / 驱动解绑 / 内核模块卸载 / 组件服务停止 / PCIe 复位 / SR-IOV 变更 / UBFM 测试故障事件 / LocalRAS / Protocol RAS / RAS 中断触发 / OBMM 导出容量耗尽 / URMA EID 删除 / 聚合设备删除 / Jetty 耗尽 / JFR 耗尽 / URMA API 失败注入 / UMQ API 失败注入 / libummu API 失败注入 / libobmm API 失败注入 / UBSocket 环境变量注入 / OBMM 内存池上限限制 / URMA 共享模式切换 / EID 模式切换 / 收发包失败(URMA) / 收发包失败(UMQ) / 通信路径失败 / 通信矩阵鉴权失败 / 管控面路径失败 / 交换 TPN 失败 / 资源释放失败 / 建链状态转移失败 / UVS 初始化失败 / UVS API 失败注入 / 建链失败 / 删链失败 / 设备异常 / TP 信息交换/公知 Jetty 通道失败 / 驱动 TP 写失败 / Jetty 创建失败 / Jetty 释放失败 / 内存注册失败 / 内存反注册失败 / CQE 错误 / netlink 失效 / 用户态库初始化失败 / 用户态库反初始化失败 / 内核模块加载失败 / 内核模块卸载失败 / TPN/TPGN/DA 耗尽 / 异步事件/通知失败 / 异步建链失败 / alloc 创建失败 / 资源选项失败 / 查询接口失败 / UMQ 中断事件失败 / UMQ 设备路由失败 / UMQ DFX 失败 / UMQ 池资源失败 / UMQ 状态失败 / UBSocket API 失败 / UBSocket 协议降级 / UBSocket 流控关闭 / UBSocket 缓冲池缩小 / UBSocket Jetty 池缩小 / UBSocket 同步连接模式 / UBSocket poller 压低 / UBSocket 禁用 fd 预分配 / UBSocket 超时收紧 / 设备移入 netns / EID 移入 netns / 设备 SL/优先级变更 / 主 UE EID 表清空 / 主 UE EID 项删除 / URPC 初始化失败 / URPC 通道失败 / URPC 队列失败 / URPC 功能调用失败 / URPC 内存段失败 / DLock 初始化失败 / DLock 客户端失败 / DLock 锁操作失败 / urma_diag bit 错误注入 / PCIe AER 错误注入 / ACPI EINJ 错误注入 / UMS agent 停止 / UMS agent 鉴权参数异常 |
+| UB | 85 | PCIe 降速 / PCIe 拔卡 / 驱动解绑 / 内核模块卸载 / 组件服务停止 / PCIe 复位 / SR-IOV 变更 / UBFM 测试故障事件 / LocalRAS / Protocol RAS / RAS 中断触发 / OBMM 导出容量耗尽 / URMA EID 删除 / 聚合设备删除 / Jetty 耗尽 / JFR 耗尽 / URMA API 失败注入 / UMQ API 失败注入 / libummu API 失败注入 / libobmm API 失败注入 / UBSocket 环境变量注入 / OBMM 内存池上限限制 / URMA 共享模式切换 / EID 模式切换 / 收发包失败(URMA) / 收发包失败(UMQ) / 通信路径失败 / 通信矩阵鉴权失败 / 管控面路径失败 / 交换 TPN 失败 / 资源释放失败 / 建链状态转移失败 / UVS 初始化失败 / UVS API 失败注入 / 建链失败 / 删链失败 / 设备异常 / TP 信息交换/公知 Jetty 通道失败 / 驱动 TP 写失败 / Jetty 创建失败 / Jetty 释放失败 / 内存注册失败 / 内存反注册失败 / CQE 错误 / netlink 失效 / 用户态库初始化失败 / 用户态库反初始化失败 / 内核模块加载失败 / 内核模块卸载失败 / TPN/TPGN/DA 耗尽 / 异步事件/通知失败 / 异步建链失败 / alloc 创建失败 / 资源选项失败 / 查询接口失败 / UMQ 中断事件失败 / UMQ 设备路由失败 / UMQ DFX 失败 / UMQ 池资源失败 / UMQ 状态失败 / UBSocket API 失败 / UBSocket 协议降级 / UBSocket 流控关闭 / UBSocket 缓冲池缩小 / UBSocket Jetty 池缩小 / UBSocket 同步连接模式 / UBSocket poller 压低 / UBSocket 禁用 fd 预分配 / UBSocket 超时收紧 / 设备移入 netns / EID 移入 netns / 设备 SL/优先级变更 / 主 UE EID 表清空 / 主 UE EID 项删除 / URPC 初始化失败 / URPC 通道失败 / URPC 队列失败 / URPC 功能调用失败 / URPC 内存段失败 / DLock 初始化失败 / urma_diag bit 错误注入 / PCIe AER 错误注入 / ACPI EINJ 错误注入 / UMS agent 停止 / UMS agent 鉴权参数异常 |
 | 系统 | 2 | 内核 panic / 下电重启 |
-| **合计** | **145** | |
+| **合计** | **143** | |
 
 ---
 
@@ -99,7 +99,7 @@
 - [第九章 系统模块](#第九章-系统模块2-条)
     - [9.1 rSYS_panic](#91-rsys_panic) — 内核 panic
     - [9.2 rSYS_poweroff](#92-rsys_poweroff) — 下电重启
-- [第十章 UB 模块](#第十章-ub-模块87-条)
+- [第十章 UB 模块](#第十章-ub-模块85-条)
     - [10.1 rUB_pcie_down](#101-rub_pcie_down) — PCIe 降速
     - [10.2 rUB_pcie_remove](#102-rub_pcie_remove) — PCIe 拔卡
     - [10.3 rUB_driver_unbind](#103-rub_driver_unbind) — 驱动解绑
@@ -139,7 +139,7 @@
     - [10.37 场景预设故障扩展（11 条）](#1037-场景预设故障扩展11-条) — 异步/alloc/opt/查询/UMQ中断/DFX/池/UBSocket API
     - [10.38 UBSocket 环境变量预设（8 条）](#1038-ubsocket-环境变量预设8-条) — 协议/流控/缓冲池/Jetty池/连接模式/poller/fd/超时
     - [10.39 urma_admin 管理面扩展（5 条）](#1039-urma_admin-管理面扩展5-条) — netns/SL/主 UE EID 表
-    - [10.40 场景预设故障扩展（URPC/DLock，8 条）](#1040-场景预设故障扩展urpcdlock8-条) — URPC 初始化/通道/队列/函数/内存段；DLock 初始化/客户端/锁
+    - [10.40 场景预设故障扩展（URPC/DLock，6 条）](#1040-场景预设故障扩展urpcdlock6-条) — URPC 初始化/通道/队列/函数/内存段；DLock 初始化
     - [10.41 底层错误注入（3 条）](#1041-底层错误注入3-条) — urma_diag bit 注入 / PCIe AER / ACPI EINJ
     - [10.42 UMS/USOCK 故障（2 条）](#1042-umssock-故障2-条) — UMS agent 停止 / UMS agent 鉴权参数异常
 - [第十一章 Web 控制台（dcat serve）](#第十一章-web-控制台dcat-serve)
@@ -2178,7 +2178,7 @@ dcat inject rSYS_poweroff --mode=1
 
 ---
 
-## 第十章 UB 模块（87 条）
+## 第十章 UB 模块（85 条）
 
 > 灵衢（UnifiedBus，UB）相关故障。`rUB_pcie_*` / `rUB_driver_unbind` / `rUB_module_unload` / `rUB_service_stop` / `rUB_sriov_numvfs` 基于标准 Linux 接口（sysfs / setpci / rmmod / systemctl）。
 > `rUB_fault_event` / `rUB_ras_*` 依赖 UBFM Debug 构建（`UBFM_DEBUG` / `CFG_BUILD_DEBUG`，通过 `<ubdevm>/faultmgr/inject`、`<ubdevm>/ras/ras_cmd`、`<ubdevm>/ras/notify` 注入）：华为内部调试版通常可用，外部商发版可能不可用；脚本会先探测 sysfs 节点，不可用时明确报错，不会假装成功。
@@ -2666,7 +2666,7 @@ dcat clean  rUB_urma_jfr_exhaust --dev=udma1
 
 **描述**: 通过 LD_PRELOAD hook 库拦截指定 URMA API 调用（同时覆盖直接符号调用与 `dlsym()` 解析），在被启动的命令中强制返回失败，模拟 Jetty/JFR/JFS/JFC 创建/删除、建链/断链失败。
 
-**实现原理**: 编译 `libdcat_urma_hook.so`（CMake target `dcat_urma_hook`）；inject 以后台方式启动 `LD_PRELOAD=<hook> DCAT_URMA_HOOK_API=<api> DCAT_URMA_HOOK_AFTER=<after> setsid sh -c "<cmd>"`，记录 pid；clean 杀进程组（幂等）；query 检查进程是否存活。hook 对指定 API 的第 `after+1` 次及之后调用返回失败（指针类 API 返回 NULL，状态类 API 返回 `EINVAL`）；`after=0` 表示首次调用即失败。
+**实现原理**: 编译 `libdcat_urma_hook.so`（CMake target `dcat_urma_hook`）；inject 以后台方式启动 `LD_PRELOAD=<hook> DCAT_URMA_HOOK_API=<api> DCAT_URMA_HOOK_AFTER=<after> DCAT_HOOK_EVENT_FILE=<hits> setsid sh -c "<cmd>"`，记录 pid；clean 杀进程组（幂等）；query 校验进程存活且 hook 事件文件记录到至少一个配置的 API 命中。hook 对指定 API 的第 `after+1` 次及之后调用返回失败（指针类 API 返回 NULL 并设置 `errno=EINVAL`，`urma_status_t` 类 API 返回 `EINVAL`）；`after=0` 表示首次调用即失败。
 
 **支持的 api**（逗号分隔）：`create_jetty`、`delete_jetty`、`import_jetty`、`unimport_jetty`、`bind_jetty`、`unbind_jetty`、`create_jfr`、`delete_jfr`、`create_jfs`、`delete_jfs`、`create_jfc`、`delete_jfc`。
 
@@ -2790,7 +2790,7 @@ dcat clean  rUB_obmm_api_fail --api=obmm_export,obmm_import
 
 **描述**: 通过环境变量覆盖启动 UBSocket 应用，模拟协议降级、流控关闭、缓冲池/Jetty 池缩小、并发/队列参数压低等故障。
 
-**实现原理**: inject 解析逗号分隔的 `KEY=VALUE` 列表，以 `env <K=V...> setsid sh -c "<cmd>"` 后台启动并记录 pid；clean 杀进程组（幂等）；query 检查进程存活。
+**实现原理**: inject 解析逗号分隔的 `KEY=VALUE` 列表，以 `env <K=V...> setsid sh -c "<cmd>"` 后台启动并记录 pid 与期望环境变量；clean 杀进程组（幂等）；query 检查进程存活且 `/proc/<pid>/environ` 包含全部期望环境变量。
 
 **常用 UBSocket 环境变量**（来自 `doc/ubsocket/config_and_constants_usage.md`）：`UBS_ALLOWED_PROTOCOL`、`UBS_AUTO_FALLBACK_TCP`、`UBS_FLOW_CONTROL`、`UBS_FC_TX_CREDIT_BYTES`、`UBS_CONNECTS_MODE`、`UBS_BUF_POOL_SPACE_SIZE`、`UBS_BUF_INIT_SIZE_MB`、`UBS_JETTY_POOL_MODE`、`UBS_JETTY_POOL_SHARED_TX_COUNT`、`UBS_JETTY_POOL_SHARED_RX_COUNT`、`UBS_POLLER_COUNT`、`UBS_POLLER_CQ_DEPTH`、`UBS_POLL_BATCH_SIZE`、`UBS_RX_MAX_IN_FLIGHT`。
 
@@ -2927,7 +2927,7 @@ dcat clean  rUB_urma_dataplane_fail
 
 **危险等级**: 高 — 目标进程数据面收发会失败。
 
-**补充说明**: 复用 `libdcat_urma_hook.so`；clean/query 无需参数（按 UID 记录 pid）；日志 `/tmp/dcat-rUB_urma_dataplane_fail.log`；仅作用于本脚本启动的进程。
+**补充说明**: 复用 `libdcat_urma_hook.so`；clean/query 无需参数（按 UID 记录 pid）；query 校验进程存活且 hook 事件真实命中；日志 `/tmp/dcat-rUB_urma_dataplane_fail.log`；仅作用于本脚本启动的进程。
 
 ---
 
@@ -2957,7 +2957,7 @@ dcat clean  rUB_umq_dataplane_fail
 
 **UID**: `rUB_urma_path_fail`
 
-**描述**: 场景化 hook：让 URMA/UVS 通信路径/TP 查询与选择 API 失败（默认 `get_tp_list,get_tp_attr,set_tp_attr,modify_tp,get_tpn,exchange_tp_info,get_net_addr_list,uvs_get_path_set`），模拟通信路径不可用/选择失败。
+**描述**: 场景化 hook：让 URMA/UVS 通信路径/TP 查询与选择 API 失败（默认 `get_tp_list,get_tp_attr,set_tp_attr,modify_tp,get_tpn,get_net_addr_list,uvs_get_path_set`），模拟通信路径不可用/选择失败。
 
 **使用示例**:
 
@@ -3023,7 +3023,7 @@ dcat clean  rUB_urma_ctrlplane_fail
 
 **UID**: `rUB_urma_tpn_exchange_fail`
 
-**描述**: 场景化 hook：让 TPN 获取/修改/交换相关 API 失败（默认 `get_tpn,modify_tp,exchange_tp_info,get_tp_list,set_tp_attr,get_tp_attr`），模拟交换 TPN 失败。
+**描述**: 场景化 hook：让 TPN 获取/修改相关 API 失败（默认 `get_tpn,modify_tp,get_tp_list,set_tp_attr,get_tp_attr`），模拟交换 TPN 失败。
 
 **使用示例**:
 
@@ -3037,7 +3037,7 @@ dcat clean  rUB_urma_tpn_exchange_fail
 
 **危险等级**: 高 — TPN 交换/修改失败会导致 TP 建链与状态迁移异常。
 
-**补充说明**: `exchange_tp_info` 对应 liburma 的 `urma_cmd_exchange_tp_info`；日志 `/tmp/dcat-rUB_urma_tpn_exchange_fail.log`。
+**补充说明**: 日志 `/tmp/dcat-rUB_urma_tpn_exchange_fail.log`。
 
 ---
 
@@ -3144,14 +3144,14 @@ dcat clean  rUB_uvs_api_fail --api=uvs_get_path_set,uvs_get_topo_info
 | `rUB_urma_link_create_fail` | 建链失败 | `import_jetty,import_jetty_ex,import_jfr,import_jfr_ex,import_seg,advise_jetty,advise_jfr,advise_jfr_async,bind_jetty,bind_jetty_ex,umq_bind,umq_bind_info_get,umq_create` |
 | `rUB_urma_link_delete_fail` | 删链失败 | `unbind_jetty,unimport_jetty,unimport_jfr,unadvise_jetty,unadvise_jfr,unimport_seg,umq_unbind,umq_destroy` |
 | `rUB_urma_device_fail` | 设备异常/设备注册失败 | `get_device_list,get_eid_list,get_device_by_name,query_device,create_context,delete_context,uvs_get_device_name_by_eid,uvs_create_agg_dev,uvs_delete_agg_dev` |
-| `rUB_urma_tp_exchange_channel_fail` | 交换 TP 信息/创建公知 Jetty 通道失败 | `exchange_tp_info,get_tp_list,set_tp_attr,get_tp_attr,modify_tp,create_jetty,create_jfr,create_jfc,bind_jetty,import_jetty,umq_create,umq_bind,umq_bind_info_get` |
-| `rUB_urma_driver_tp_write_fail` | 调用驱动接口写 TP 异常 | `modify_tp,set_tp_attr,get_tp_attr,get_tp_list,urma_cmd_modify_tp,urma_cmd_get_tp_list,urma_cmd_set_tp_attr,urma_cmd_get_tp_attr,umq_user_ctl,umq_transport_pool_resource_modify` |
+| `rUB_urma_tp_exchange_channel_fail` | 交换 TP 信息/创建公知 Jetty 通道失败 | `get_tp_list,set_tp_attr,get_tp_attr,modify_tp,create_jetty,create_jfr,create_jfc,bind_jetty,import_jetty,umq_create,umq_bind,umq_bind_info_get` |
+| `rUB_urma_driver_tp_write_fail` | 调用驱动接口写 TP 异常 | `modify_tp,set_tp_attr,get_tp_attr,get_tp_list,umq_user_ctl,umq_transport_pool_resource_modify` |
 | `rUB_urma_jetty_create_fail` | Jetty 资源创建失败 | `create_jetty,create_jfr,create_jfs,create_jfc,create_jetty_grp,create_notifier,umq_create` |
 | `rUB_urma_jetty_release_fail` | Jetty 资源释放失败 | `delete_jetty,delete_jfr,delete_jfs,delete_jfc,delete_jetty_grp,free_jetty,free_jfr,free_jfs,free_jfc,delete_notifier,umq_destroy,umq_unbind` |
 | `rUB_urma_register_mem_fail` | 注册内存失败 | `register_seg,import_seg,ummu_allocate_tid,ummu_grant,obmm_export,obmm_export_useraddr` |
 | `rUB_urma_unregister_mem_fail` | 反注册内存失败 | `unregister_seg,unimport_seg,ummu_free_tid,ummu_ungrant,ummu_ungrant_by_token,obmm_unexport,obmm_unimport,obmm_unpreimport` |
 | `rUB_urma_cqe_error` | CQE/数据面完成错误（软件层） | `poll_jfc,rearm_jfc,flush_jetty,post_jetty_send_wr,post_jetty_recv_wr,post_jfs_wr` |
-| `rUB_urma_netlink_fail` | netlink/控制面失效 | `get_tp_list,set_tp_attr,get_tp_attr,get_net_addr_list,modify_tp,exchange_tp_info,urma_cmd_modify_tp,urma_cmd_get_tp_list,urma_cmd_set_tp_attr,urma_cmd_get_tp_attr,uvs_get_topo_info,uvs_get_topo_info_v2,uvs_get_path_set,uvs_lookup_main_ue_eid,umq_get_route_list,umq_user_ctl` |
+| `rUB_urma_netlink_fail` | netlink/控制面失效 | `get_tp_list,set_tp_attr,get_tp_attr,get_net_addr_list,modify_tp,uvs_get_topo_info,uvs_get_topo_info_v2,uvs_get_path_set,uvs_lookup_main_ue_eid,umq_get_route_list,umq_user_ctl` |
 | `rUB_urma_lib_init_fail` | 用户态库初始化失败 | `urma_init,create_context,umq_init,get_device_list,get_device_by_name,get_eid_list` |
 | `rUB_urma_lib_uninit_fail` | 用户态库反初始化失败 | `urma_uninit,delete_context,umq_uninit,umq_destroy,umq_unbind` |
 | `rUB_module_load_fail` | 内核模块加载失败 | `init_module,finit_module`（LD_PRELOAD 拦截 libc 包装 + PATH 前置 `insmod/modprobe` 失败桩） |
@@ -3177,7 +3177,7 @@ dcat inject rUB_urma_cqe_error --cmd="<urma_app>" --api=poll_jfc,flush_jetty
 
 **危险等级**: 高 — 按场景导致建链/删链/设备/TP/资源/内存/CQE/控制面/初始化/模块操作失败。
 
-**补充说明**: clean/query 无需参数（按 UID 记录 pid）；日志 `/tmp/dcat-<uid>.log`；复用 `libdcat_urma_hook.so`。数据面**硬件**故障请使用 `rUB_ras_local`/`rUB_ras_protoc`/`rUB_ras_notify`/`rUB_fault_event`/`rUB_pcie_*`；文件句柄耗尽复用现有 `rPROC_fd_exhaust`；真实 bit 级数据错误可用 `urma_diag`（需 `-DDIAG_ENABLE_INJECT` 编译）的 `--inject <round>:<bit>`。
+**补充说明**: clean/query 无需参数（按 UID 记录 pid）；query 校验进程存活且 hook 事件真实命中；日志 `/tmp/dcat-<uid>.log`；复用 `libdcat_urma_hook.so`。数据面**硬件**故障请使用 `rUB_ras_local`/`rUB_ras_protoc`/`rUB_ras_notify`/`rUB_fault_event`/`rUB_pcie_*`；文件句柄耗尽复用现有 `rPROC_fd_exhaust`；真实 bit 级数据错误可用 `urma_diag`（需 `-DDIAG_ENABLE_INJECT` 编译）的 `--inject <round>:<bit>`。
 
 ---
 
@@ -3302,7 +3302,7 @@ dcat inject rUB_urma_main_ue_eid_flush
 
 ---
 
-### 10.40 场景预设故障扩展（URPC/DLock，8 条）
+### 10.40 场景预设故障扩展（URPC/DLock，6 条）
 
 复用 `scenario_api_fail.sh`，按 UID 预设默认 API 列表（可用 `--api=` 覆盖）：
 
@@ -3313,9 +3313,7 @@ dcat inject rUB_urma_main_ue_eid_flush
 | `rUB_urpc_queue_fail` | URPC 队列创建/销毁/修改/收包失败 | `urpc_queue_create,urpc_queue_destroy,urpc_queue_modify,urpc_queue_rx_post` |
 | `rUB_urpc_func_fail` | URPC 函数注册/调用/轮询/性能失败 | `urpc_func_register,urpc_func_unregister,urpc_func_call,urpc_func_poll,urpc_func_id_get,urpc_ctrl_msg_cb_register,urpc_perf_recorder_register,urpc_perf_recorder_unregister` |
 | `rUB_urpc_mem_fail` | URPC 内存段注册/远端访问失败 | `urpc_mem_seg_register,urpc_mem_seg_unregister,urpc_mem_seg_remote_access_enable,urpc_mem_seg_remote_access_disable` |
-| `rUB_dlock_init_fail` | DLock client/server 库初始化/启动失败 | `dclient_lib_init,dclient_lib_deinit,dserver_lib_init,dserver_lib_deinit,server_start,server_stop` |
-| `rUB_dlock_client_fail` | DLock 客户端 init/reinit/deinit/heartbeat 失败 | `client_init,client_reinit,client_deinit,client_heartbeat,client_reinit_done` |
-| `rUB_dlock_lock_fail` | DLock 锁获取/释放/加锁/解锁/批量锁失败 | `get_lock,release_lock,update_all_locks,trylock,lock,unlock,lock_extend,batch_get_lock,batch_release_lock,batch_trylock,batch_unlock,batch_lock_extend,lock_request_async,lock_result_check` |
+| `rUB_dlock_init_fail` | DLock client/server 库初始化/反初始化失败 | `dclient_lib_init,dclient_lib_deinit,dserver_lib_init,dserver_lib_deinit,get_client_debug_stats,clear_client_debug_stats,get_server_debug_stats,clear_server_debug_stats` |
 
 **使用示例**:
 
@@ -3327,9 +3325,9 @@ dcat clean  rUB_urpc_channel_fail
 
 **参数可选范围**: `cmd`（inject 必填）；`api`（可选覆盖默认 API）；`after`（可选，默认 0）。
 
-**危险等级**: 高 — 按场景导致 URPC 通信/调用或 DLock 加锁/解锁失败。
+**危险等级**: 高 — 按场景导致 URPC 通信/调用或 DLock 初始化失败。
 
-**补充说明**: clean/query 无需参数（按 UID 记 pid）；日志 `/tmp/dcat-<uid>.log`；复用 `libdcat_urma_hook.so`。DLock 的部分符号名较通用（如 `lock`/`unlock`/`trylock`/`client_init`），仅建议在隔离测试进程中启用。另：`rUB_module_load_fail`/`rUB_module_unload_fail` 现在同时通过 PATH 前置临时目录包装 `insmod/modprobe/rmmod`，覆盖直接发 syscall 的命令行场景。
+**补充说明**: clean/query 无需参数（按 UID 记 pid）；日志 `/tmp/dcat-<uid>.log`；复用 `libdcat_urma_hook.so`。query 会校验 hook 事件/环境变量是否真实命中。另：`rUB_module_load_fail`/`rUB_module_unload_fail` 同时通过 PATH 前置临时目录包装 `insmod/modprobe/rmmod`，覆盖直接发 syscall 的命令行场景。
 
 ---
 

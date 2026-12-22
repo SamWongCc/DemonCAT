@@ -765,8 +765,7 @@ int main(void) {
     SUBTEST("rUB URPC/DLock presets inject") {
         static const char *uids[] = {
             "rUB_urpc_init_fail", "rUB_urpc_channel_fail", "rUB_urpc_queue_fail",
-            "rUB_urpc_func_fail", "rUB_urpc_mem_fail", "rUB_dlock_init_fail",
-            "rUB_dlock_client_fail", "rUB_dlock_lock_fail"
+            "rUB_urpc_func_fail", "rUB_urpc_mem_fail", "rUB_dlock_init_fail"
         };
         for (size_t i = 0; i < sizeof(uids) / sizeof(uids[0]); i++) {
             params_t p = mkparams("cmd", "demo_app", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
